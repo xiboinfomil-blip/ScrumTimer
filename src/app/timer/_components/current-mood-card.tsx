@@ -8,6 +8,7 @@ import type { StandupTimer } from './timer-page';
 import { SpeakerMoodPicture } from './speaker-mood-picture';
 import { loadMoodCatalog, loadMoodTitles } from '@/lib/mood/mood-catalog-client';
 import type { Mood, MoodSlideContext } from '@/types/team';
+import { LocalMeterResults } from './local-meter-results';
 
 function MoodTitle({ context, mood, fallback }: { context?: MoodSlideContext | null; mood: Mood; fallback: string }) {
   const [text, setText] = useState<{ title: string | null; subtitle: string | null }>({ title: null, subtitle: null });
@@ -67,5 +68,6 @@ export function CurrentMoodCard({ timer, compact = false }: { timer: StandupTime
       <span className="grid size-12 shrink-0 place-items-center rounded-md bg-slate-50 text-muted"><MoodRounded /></span>
       <p className="text-xs leading-relaxed text-muted">{person ? 'Aucune humeur renseignée pour ce passage.' : 'La prochaine humeur apparaîtra avec la personne qui prend la parole.'}</p>
     </div>}
+    <LocalMeterResults speakerId={person?.id ?? null} />
   </section>;
 }

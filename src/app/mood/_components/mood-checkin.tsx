@@ -10,6 +10,9 @@ import { canStartSession } from '@/lib/team/team-storage';
 import type { Mood } from '@/types/team';
 import { MoodIcon } from './mood-icon';
 import { useRemotePage } from '@/providers/remote-host-provider';
+import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
+import { describeLocalAnswer, localMeters } from '@/lib/mood/local-meters';
+import { localMeterTone } from '@/components/ui/styles';
 
 const moodChoices: { value: Mood; description: string; tone: string }[] = [
   { value: 1, description: 'Mauvaise humeur, énergie élevée. Cliquer de nouveau annule le choix.', tone: 'border-red-600 bg-white text-red-900 hover:bg-red-50 aria-pressed:border-red-800 aria-pressed:bg-red-700 aria-pressed:text-white' },
@@ -18,8 +21,10 @@ const moodChoices: { value: Mood; description: string; tone: string }[] = [
   { value: 4, description: 'Bonne humeur, énergie élevée. Cliquer de nouveau annule le choix.', tone: 'border-yellow-600 bg-white text-yellow-950 hover:bg-yellow-50 aria-pressed:border-yellow-700 aria-pressed:bg-yellow-400 aria-pressed:text-yellow-950' },
 ];
 
-export function MoodCheckin({ className = '' }: { className?: string }) {
+export function MoodCheckin({ className = '', onShowActivity }: { className?: string; onShowActivity: (id: string) => void }) {
   const { state, updateTeam, dailyReady, participantOrder, getTimerCheckpoint, rejoinLateParticipant, activeTeamId } = useTeam();
+  const activity = useLocalMeter(activeTeamId);
+  const meter = localMeters.find(item => item.id === activity.data?.meter);
   const params = useSearchParams();
   const checkpoint = params.get('resume') === 'timer' ? getTimerCheckpoint() : null;
   const resuming = Boolean(checkpoint);
@@ -87,7 +92,13 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
       <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 [&_.checkin-list]:gap-2 [&_.checkin-list]:py-0 [&_.paginated-list]:@container max-[650px]:px-2">
       <PaginatedList syncKey="mood" activeId={remotePerson?.id} className="checkin-list" items={displayed} renderItem={person => (
         <li key={person.id} className={`checkin-person flex h-25 shrink-0 flex-wrap content-center items-center gap-x-1 gap-y-1 rounded-md border-b px-2 @max-[380px]:h-36 motion-safe:animate-enter ${state.postponed?.includes(person.id) ? 'border-amber-200 bg-amber-50/40' : person.mood ? 'border-success/20 bg-success-soft/30' : 'border-line bg-white hover:bg-slate-50'}`}>
-          <strong className="flex min-w-0 basis-full items-center gap-2 text-sm font-semibold" title={person.name}><span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${state.postponed?.includes(person.id) ? 'bg-amber-100 text-amber-800' : person.mood ? 'bg-success-soft text-success' : 'bg-blue-50 text-brand'}`}>{person.mood ? <MoodIcon name="check" className="size-3.5" /> : Array.from(person.name)[0]?.toLocaleUpperCase('fr-FR')}</span><span className="min-w-0 flex-1 truncate">{person.name}</span><span className="shrink-0 text-[10px] font-medium text-muted">{state.postponed?.includes(person.id) ? 'En attente' : person.mood ? `Humeur ${person.mood}` : 'À vous'}</span></strong>
+          <strong className="flex min-w-0 basis-full items-center gap-2 text-sm font-semibold" title={person.name}><span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${state.postponed?.includes(person.id) ? 'bg-amber-100 text-amber-800' : person.mood ? 'bg-success-soft text-success' : 'bg-blue-50 text-brand'}`}>{person.mood ? <MoodIcon name="check" className="size-3.5" /> : Array.from(person.name)[0]?.toLocaleUpperCase('fr-FR')}</span><span className="min-w-0 flex-1 truncate">{person.name}</span>
+            {meter && (() => {
+              const answer = activity.data?.answers[person.id];
+              const label = answer ? describeLocalAnswer(meter, answer) : 'À renseigner';
+              return <Button type="button" variant="ghost" aria-label={`${meter.title} de ${person.name} : ${label}`} onClick={() => onShowActivity(person.id)} className={`min-h-11 min-w-11 max-w-36 shrink rounded-lg px-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-brand ${answer ? localMeterTone(meter.id, answer.choice) : 'bg-slate-100'}`}><span className="min-w-0 truncate">{answer ? label : `${meter.title} · À renseigner`}</span></Button>;
+            })()}
+            <span className="shrink-0 text-[10px] font-medium text-muted">{state.postponed?.includes(person.id) ? 'En attente' : person.mood ? `Humeur ${person.mood}` : 'À vous'}</span></strong>
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Humeur de ${person.name} : choisissez de 1 à 4`}>
             {moodChoices.map(choice => (
               <Fragment key={choice.value}>

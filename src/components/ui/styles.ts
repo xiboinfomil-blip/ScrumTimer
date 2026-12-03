@@ -14,3 +14,20 @@ export const navbarItem = 'flex min-h-11 w-full items-center justify-center gap-
 export const presentBadge = 'inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-1 text-[11px] font-semibold text-success';
 export const absentBadge = 'inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-1 text-[11px] font-semibold text-danger';
 export const segmentedTabs = 'hidden h-11 shrink-0 gap-1 rounded-lg bg-slate-100 max-[800px]:flex [&>button]:min-w-0 [&>button]:flex-1 [&>button]:rounded-md [&>button]:border [&>button]:border-transparent [&>button]:px-2 [&>button]:text-xs [&>button]:font-semibold [&>button]:text-muted [&>button[aria-pressed=true]]:border-brand [&>button[aria-pressed=true]]:bg-white [&>button[aria-pressed=true]]:text-brand [&>button[aria-pressed=true]]:shadow-sm';
+
+const localMeterTones: Record<string, readonly string[]> = {
+  colors: ['bg-yellow-200', 'bg-teal-200', 'bg-orange-200', 'bg-slate-300', 'bg-red-200'],
+  thermometer: ['bg-blue-100', 'bg-cyan-100', 'bg-yellow-100', 'bg-orange-200', 'bg-red-200'],
+  emoji: ['bg-yellow-100', 'bg-teal-100', 'bg-blue-100', 'bg-slate-100', 'bg-rose-100'],
+  volume: ['bg-slate-100', 'bg-blue-100', 'bg-blue-200', 'bg-orange-200'],
+  weather: ['bg-yellow-100', 'bg-slate-100', 'bg-blue-100', 'bg-violet-100', 'bg-slate-200'],
+  battery: ['bg-red-100', 'bg-orange-100', 'bg-blue-100', 'bg-green-100'],
+  drinks: ['bg-orange-100', 'bg-sky-100', 'bg-green-100', 'bg-cyan-100', 'bg-slate-100'],
+  expressions: ['bg-orange-100', 'bg-yellow-100', 'bg-violet-100', 'bg-green-100', 'bg-rose-100'],
+  soundtrack: ['bg-violet-100', 'bg-pink-100', 'bg-blue-100', 'bg-orange-100', 'bg-slate-200'],
+  traffic: ['bg-green-100', 'bg-yellow-100', 'bg-red-100'],
+  plate: ['bg-cyan-100', 'bg-green-100', 'bg-orange-100', 'bg-red-100'],
+  mindset: ['bg-blue-100', 'bg-orange-100', 'bg-cyan-100', 'bg-slate-200'],
+  rose: ['bg-rose-100', 'bg-amber-100', 'bg-green-100'],
+};
+export const localMeterTone = (meterId: string, choice: number) => localMeterTones[meterId]?.[choice] ?? 'bg-slate-100';

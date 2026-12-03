@@ -19,6 +19,12 @@ L’ancien dossier frère **scrumParticipants** reste intact comme sauvegarde hi
 
 Node.js **>= 20.9** et npm sont nécessaires. Depuis la racine du projet :
 
+### Activités complémentaires locales
+
+À la création d’une équipe, choisissez une activité fixe, une activité aléatoire quotidienne ou aucune. Sur la page Présences, le bouton **Aperçu des activités** présente chaque activité et ses choix ; vous pouvez en choisir une ou lancer un tirage animé pour toute l’équipe avant de continuer vers les humeurs. Le résultat reste identique pour la journée, sauf si vous relancez le tirage. Depuis la page Humeurs, le bouton **Activité** permet de saisir les réponses des personnes présentes sur l’écran principal. Pour modifier directement la réponse d’une personne, utilisez le bouton d’activité sur sa ligne. Les réponses apparaissent dans la carte d’humeur du minuteur, avec le détail de l’équipe. L’humeur habituelle de 1 à 4 reste obligatoire selon les règles du point.
+
+La préférence et les réponses sont enregistrées **dans ce navigateur uniquement**, pas dans Neon ni sur les autres appareils. Les réponses sont remises à zéro chaque jour à minuit à Maurice ou lors d’un changement d’activité ; le bouton d’effacement permet aussi de commencer un nouveau point le même jour. Si le stockage est inaccessible, elles ne restent qu’en mémoire et un avertissement s’affiche. Le mur de mots en direct sur téléphone n’est pas inclus.
+
 | Commande | Usage |
 | --- | --- |
 | `npm install` | Installer à la racine les dépendances des deux applications et lier les workspaces partagés. |

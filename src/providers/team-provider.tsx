@@ -62,7 +62,7 @@ interface TeamContextValue {
   resetToday: () => Promise<boolean>;
   setDailyReady: (ready: boolean) => void;
   switchTeam: (id: string) => Promise<boolean>;
-  createTeam: (name: string, category?: TeamCategory | null, sprint?: JiraSprintSelection) => Promise<boolean>;
+  createTeam: (name: string, category?: TeamCategory | null, sprint?: JiraSprintSelection) => Promise<string | null>;
   syncSprint: (sprint: JiraSprintSelection) => Promise<boolean>;
   updateTeamDirectory: (update: TeamDirectoryUpdate) => Promise<boolean>;
   setTeamFavorite: (teamId: string, favorite: boolean) => void;
@@ -444,9 +444,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const createTeam = useCallback(async (name: string, category?: TeamCategory | null, sprint?: JiraSprintSelection) => {
     const clean = name.trim();
     if (!clean || clean.length > 60 || /\p{Cc}/u.test(name)) {
-      notify('Le nom doit contenir de 1 à 60 caractères, sans caractère de contrôle.', 'error'); return false;
+      notify('Le nom doit contenir de 1 à 60 caractères, sans caractère de contrôle.', 'error'); return null;
     }
-    return changeTeam('POST', sprint ? { name: clean, category: category ?? null, kind: 'sprint', sprint } : category === undefined ? { name: clean } : { name: clean, category });
+    const success = await changeTeam('POST', sprint ? { name: clean, category: category ?? null, kind: 'sprint', sprint } : category === undefined ? { name: clean } : { name: clean, category });
+    return success ? selectedId.current : null;
   }, [changeTeam, notify]);
   const syncSprint = useCallback(async (sprint: JiraSprintSelection) => {
     if (!selectedId.current) return false;

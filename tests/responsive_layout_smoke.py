@@ -41,6 +41,11 @@ with sync_playwright() as p:
     page = context.new_page()
     for path in ['/participants', '/mood', '/timer']:
         page.goto(BASE + path)
+        if path == '/participants':
+            page.evaluate("""day => localStorage.setItem('standup.local-meter.v1.' + 'a'.repeat(64),
+                JSON.stringify({preference: 'random', day, meter: 'rose', answers: {}}))""", mauritius_day())
+            page.reload()
+            expect(page.get_by_text('Aujourd’hui : Rose, épine et bourgeon', exact=False)).to_be_visible()
         expect(page.locator('[data-route-transition]')).to_be_visible()
         expect(page.get_by_role('button', name='Choisir une équipe : Une très longue équipe de développement')).to_have_count(0)
         for width, height in SIZES:

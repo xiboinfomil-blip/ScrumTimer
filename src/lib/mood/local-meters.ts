@@ -1,0 +1,65 @@
+export const localMeters = [
+  { id: 'colors', title: 'Couleurs', description: 'Choisissez la couleur qui reflète votre état d’esprit.', choices: ['🟨 Jaune lumineux', '🟦 Bleu-vert calme', '🟧 Orange chaleureux', '⬛ Ardoise profonde', '🟥 Rouge doux'] },
+  { id: 'thermometer', title: 'Thermomètre', description: 'Situez votre énergie, de glaciale à brûlante.', choices: ['🧊 Épuisé', '❄️ Au ralenti', '🌤️ Tempéré', '🔥 En forme', '🌋 Survolté'] },
+  { id: 'emoji', title: 'Baromètre emoji', description: 'Exprimez votre humeur avec un visage.', choices: ['😁 Ravi', '😌 Calme', '🤔 Pensif', '🥱 Fatigué', '😣 Stressé'] },
+  { id: 'volume', title: 'Volume et énergie', description: 'Donnez le niveau sonore de votre énergie.', choices: ['🔇 Muet', '🔈 Calme', '🔉 Modéré', '🔊 Énergique'] },
+  { id: 'weather', title: 'Météo du jour', description: 'Décrivez votre journée comme une météo.', choices: ['☀️ Soleil', '☁️ Nuage', '🌧️ Pluie', '⛈️ Orage', '🌫️ Brouillard'] },
+  { id: 'battery', title: 'Batterie', description: 'Indiquez votre réserve d’énergie.', choices: ['🪫 0–20 % · À plat', '🔋 21–50 % · Recharge', '🔋 51–80 % · Stable', '⚡ 81–100 % · Chargé'] },
+  { id: 'drinks', title: 'Boisson du jour', description: 'Choisissez la boisson qui correspond à votre rythme.', choices: ['☕ Espresso', '🧋 Latte glacé', '🍵 Tisane', '💧 Eau pétillante', '🥛 Tasse vide'] },
+  { id: 'expressions', title: 'Expressions', description: 'Choisissez l’animal qui représente votre réaction.', choices: ['🐱 Serein', '🐶 Enthousiaste', '🦉 Concentré', '🐢 Au ralenti', '🙈 Débordé'] },
+  { id: 'soundtrack', title: 'Bande-son du jour', description: 'Choisissez une ambiance musicale pour votre journée.', choices: ['🎧 Lo-Fi', '🎵 Pop entraînante', '🌌 Ambient', '🎸 Rock', '🎬 Musique de film'] },
+  { id: 'traffic', title: 'Feu tricolore', description: 'Signalez si vous êtes prêt, distrait ou bloqué.', choices: ['🟢 Prêt', '🟡 Attention', '🔴 Bloqué'] },
+  { id: 'plate', title: 'Charge de travail', description: 'Montrez à quel point votre assiette est remplie.', choices: ['🍽️ Légère', '🥗 Équilibrée', '🍝 Bien remplie', '🍱 Débordante'] },
+  { id: 'mindset', title: 'État d’esprit', description: 'Partagez votre posture pour la réunion.', choices: ['🧭 Explorateur', '🛍️ Acheteur', '🏖️ Vacancier', '🔒 Prisonnier'] },
+  { id: 'rose', title: 'Rose, épine et bourgeon', description: 'Partagez une réussite, une difficulté ou une perspective.', choices: ['🌹 Réussite', '🌵 Difficulté', '🌱 Perspective'], text: true },
+] as const;
+
+export type LocalMeterId = typeof localMeters[number]['id'];
+export type LocalMeterPreference = 'none' | 'random' | LocalMeterId;
+export type LocalAnswer = { choice: number; text: string; notes?: string[] };
+export type LocalMeterData = { preference: LocalMeterPreference; day: string; meter: LocalMeterId | null; answers: Record<string, LocalAnswer> };
+
+export function isPreference(value: unknown): value is LocalMeterPreference {
+  return value === 'none' || value === 'random' || localMeters.some(meter => meter.id === value);
+}
+
+export function localDay(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Indian/Mauritius', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+export function chooseLocalMeter(preference: LocalMeterPreference, teamId: string, day: string): LocalMeterId | null {
+  if (preference === 'none') return null;
+  if (preference !== 'random') return preference;
+  let hash = 2166136261;
+  for (const char of `${teamId}:${day}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return localMeters[(hash >>> 0) % localMeters.length].id;
+}
+
+export function describeLocalAnswer(meter: { id: string; choices: readonly string[] }, answer: LocalAnswer): string {
+  if (meter.id === 'rose' && answer.notes) {
+    const notes = answer.notes.flatMap((note, index) => note.trim() ? [`${meter.choices[index]} — ${note}`] : []);
+    if (notes.length) return notes.join(' · ');
+  }
+  return `${meter.choices[answer.choice]}${answer.text ? ` — ${answer.text}` : ''}`;
+}
+
+export function normalizeLocalMeters(value: unknown, teamId: string, day = localDay()): LocalMeterData {
+  const saved = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const preference = isPreference(saved.preference) ? saved.preference : 'none';
+  const savedMeter = localMeters.find(item => item.id === saved.meter);
+  const meter = preference === 'random' && saved.day === day && savedMeter
+    ? savedMeter.id : chooseLocalMeter(preference, teamId, day);
+  const definition = localMeters.find(item => item.id === meter);
+  const answers: Record<string, LocalAnswer> = Object.create(null);
+  if (saved.day === day && saved.meter === meter && definition && saved.answers && typeof saved.answers === 'object' && !Array.isArray(saved.answers)) {
+    for (const [id, raw] of Object.entries(saved.answers).slice(0, 100)) {
+      if (!id || id.length > 100 || !raw || typeof raw !== 'object') continue;
+      const answer = raw as Record<string, unknown>;
+      if (typeof answer.choice === 'number' && Number.isInteger(answer.choice) && answer.choice >= 0 && answer.choice < definition.choices.length && typeof answer.text === 'string' && answer.text.length <= 160) {
+        const notes = definition.id === 'rose' && Array.isArray(answer.notes) && answer.notes.length === definition.choices.length && answer.notes.every(note => typeof note === 'string' && note.length <= 160) ? answer.notes : undefined;
+        answers[id] = { choice: answer.choice, text: answer.text, ...(notes ? { notes } : {}) };
+      }
+    }
+  }
+  return { preference, day, meter, answers };
+}
