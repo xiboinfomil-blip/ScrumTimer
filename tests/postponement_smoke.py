@@ -233,7 +233,7 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
                                   reduced_motion='reduce', service_workers='block')
     emulate_fullscreen(context)
     install_browser_bootstrap(context, fullscreen=False, api_guard=False)
-    context.add_init_script(INIT)
+    context.add_init_script('window.__smokeNow=Date.now(); Date.now=()=>window.__smokeNow;')
     db = WorkspaceMock(remote)
     if extra_postponed:
         db.team['roster'].append({'id': 'charlie', 'name': 'Charlie', 'present': True, 'mood': None, 'moodUpdatedAt': None, 'moodSlide': None})
@@ -270,21 +270,37 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
         expect(continue_button).to_be_disabled()
         if width <= 800:
             page.get_by_role('navigation', name='Pages de la liste').get_by_role('button', name='Page suivante').click()
-        postpone = page.get_by_role('button', name='Reporter l’humeur et le passage de Bob', exact=True)
-        expect(postpone).to_have_text('Reporter passage')
-        postpone.click()
+        for index, name in enumerate(['Bob', *(['Charlie'] if extra_postponed else [])]):
+            if index and width <= 800:
+                page.get_by_role('navigation', name='Pages de la liste').get_by_role('button', name='Page suivante').click()
+            page.get_by_role('button', name=f'Humeur 4 pour {name}', exact=True).click()
         saved(page)
-        expect(postpone).to_have_attribute('aria-pressed', 'true')
-        if not extra_postponed:
-            expect(continue_button).to_be_enabled()
-        bob = next(person for person in db.team['roster'] if person['id'] == 'bob')
-        assert bob['present'] and bob['mood'] is None and db.team['postponed'] == ['bob']
-        if extra_postponed:
-            page.get_by_role('button', name='Reporter l’humeur et le passage de Charlie', exact=True).click()
-            saved(page)
-            expect(continue_button).to_be_enabled()
-        geometry(page, width, height, [postpone, continue_button])
+        expect(continue_button).to_be_enabled()
+        geometry(page, width, height, [continue_button])
         continue_button.click()
+        expect(page.locator('#timer-page')).to_be_visible()
+        saved(page)
+        postponed = ['bob', *(['charlie'] if extra_postponed else [])]
+        for person in db.team['roster']:
+            if person['id'] in postponed:
+                person.update({'mood': None, 'moodUpdatedAt': None, 'moodSlide': None})
+        db.team['postponed'] = postponed
+        # Restore a pre-change checkpoint: new check-ins cannot postpone unanswered people.
+        page.evaluate("""({id, postponed}) => {
+            const key = 'standup.timer.tab.v1:' + id;
+            const saved = JSON.parse(sessionStorage.getItem(key));
+            const context = JSON.parse(saved.context);
+            for (const person of context.roster) if (postponed.includes(person.id))
+                Object.assign(person, {mood: null, moodUpdatedAt: null, moodSlide: null});
+            for (const person of saved.timer.people) if (postponed.includes(person.id))
+                Object.assign(person, {mood: null, moodUpdatedAt: null, moodSlide: null, postponed: true});
+            saved.context = JSON.stringify(context);
+            saved.postponed = postponed;
+            saved.timer.activeId = 'alice';
+            delete saved.activity;
+            sessionStorage.setItem(key, JSON.stringify(saved));
+        }""", {'id': TEAM_ID, 'postponed': postponed})
+        page.reload()
         expect(page.locator('#speaker-name')).to_have_text('Alice')
         page.get_by_role('button', name='Démarrer', exact=True).click()
         expect(page.locator('#status-pill')).to_have_attribute('data-status', 'À la parole')

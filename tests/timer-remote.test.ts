@@ -65,6 +65,8 @@ test('optional black-screen and manual penalty snapshot fields preserve legacy w
   }
   assert.equal(Object.hasOwn(validateRemoteSnapshot(snapshot), 'blackScreen'), false);
   assert.equal(Object.hasOwn(validateRemoteSnapshot(snapshot), 'manualPenalty'), false);
+  assert.equal(validateRemoteSnapshot({ ...snapshot, activityLocal: true }).activityLocal, true);
+  rejectsStatus(() => validateRemoteSnapshot({ ...snapshot, activityLocal: 'true' }), 400);
   for (const blackScreen of [null, 0, 1, 'true', {}, []]) {
     rejectsStatus(() => validateRemoteSnapshot({ ...snapshot, blackScreen }), 400);
   }

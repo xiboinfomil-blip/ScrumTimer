@@ -215,24 +215,24 @@ export function TimerRemotePage() {
         {snapshot?.page === 'mood' && <section aria-labelledby="remote-mood-title" className="flex flex-col gap-3">
           <div className="flex items-end justify-between gap-3 px-1">
             <div><p className="text-[10px] font-bold uppercase text-brand">Étape 2 · Humeurs</p><h2 id="remote-mood-title" className="text-xl font-bold text-ink">Toute l’équipe</h2></div>
-            <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">{people.filter(person => person.mood !== null || person.postponed).length} / {people.length} prêtes</span>
+            {!snapshot.activityLocal && <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">{people.filter(person => person.mood !== null || person.postponed).length} / {people.length} prêtes</span>}
           </div>
-          <p className="px-1 text-xs leading-relaxed text-slate-700">Choisissez une humeur pour chaque personne présente, ou indiquez « Reporter passage ».</p>
+          <p className="px-1 text-xs leading-relaxed text-slate-700">{snapshot.activityLocal ? 'Les réponses à cette activité se renseignent sur l’écran principal.' : 'Choisissez une humeur pour chaque personne présente.'}</p>
           <ol aria-label="Humeurs de l’équipe" className="flex flex-col gap-2">
             {visiblePeople.map(({ person, index }) => <li key={`${index}-${person.name}`} aria-current={person.active ? 'true' : undefined} data-remote-active={person.active ? 'true' : undefined} className={`rounded-lg border bg-white p-3 ${person.active ? 'border-brand ring-2 ring-brand/15' : 'border-[#dce4e1]'}`}>
               <div className="mb-2 flex min-w-0 items-center gap-2">
                 <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold ${person.postponed ? 'bg-amber-100 text-amber-900' : person.mood !== null ? 'bg-[#e6f4ed] text-[#176b49]' : 'bg-blue-50 text-brand'}`}>{Array.from(person.name)[0]?.toLocaleUpperCase('fr-FR')}</span>
-                <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-ink">{person.name}</p><p className="text-xs text-slate-700">{person.postponed ? 'À renseigner plus tard' : person.mood !== null ? `Humeur ${person.mood} sur 4` : 'Humeur à renseigner'}</p></div>
-                <Button type="button" aria-pressed={person.postponed} aria-label={`${person.postponed ? 'Reprendre' : 'Reporter'} l’humeur de ${person.name}`} disabled={!usable || !person.present || !snapshot.canPostpone || pending} onClick={() => void command('mood-postpone', index)} className="min-h-11 max-w-28 shrink-0 rounded-lg border border-amber-700 bg-amber-50 px-3 text-xs font-bold text-amber-950 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600" variant="ghost">{person.postponed ? 'Reprendre' : 'Reporter passage'}</Button>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-ink">{person.name}</p>{!snapshot.activityLocal && <p className="text-xs text-slate-700">{person.postponed ? 'À renseigner plus tard' : person.mood !== null ? `Humeur ${person.mood} sur 4` : 'Humeur à renseigner'}</p>}</div>
+                {snapshot.canPostpone && <Button type="button" aria-pressed={person.postponed} aria-label={`${person.postponed ? 'Reprendre' : 'Reporter'} l’humeur de ${person.name}`} disabled={!usable || !person.present || pending} onClick={() => void command('mood-postpone', index)} className="min-h-11 max-w-28 shrink-0 rounded-lg border border-amber-700 bg-amber-50 px-3 text-xs font-bold text-amber-950 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600" variant="ghost">{person.postponed ? 'Reprendre' : 'Reporter passage'}</Button>}
               </div>
-              <div className="grid grid-cols-4 gap-2" role="group" aria-label={`Humeur de ${person.name}`}>
+              {!snapshot.activityLocal && <div className="grid grid-cols-4 gap-2" role="group" aria-label={`Humeur de ${person.name}`}>
                 {([
                   ['1', 'mood-1', 'border-red-700 bg-red-50 text-red-950 aria-pressed:bg-red-700 aria-pressed:text-white'],
                   ['2', 'mood-2', 'border-blue-700 bg-blue-50 text-blue-950 aria-pressed:bg-blue-700 aria-pressed:text-white'],
                   ['3', 'mood-3', 'border-green-700 bg-green-50 text-green-950 aria-pressed:bg-green-700 aria-pressed:text-white'],
                   ['4', 'mood-4', 'border-yellow-700 bg-yellow-50 text-yellow-950 aria-pressed:bg-yellow-400 aria-pressed:text-yellow-950'],
                 ] as const).map(([value, action, color]) => <Button key={value} type="button" aria-label={`Humeur ${value} pour ${person.name}`} aria-pressed={person.mood === Number(value)} disabled={!usable || !person.present || !snapshot.canVote || pending} onClick={() => void command(action, index)} className={`min-h-11 rounded-lg border-2 text-sm font-extrabold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 ${color}`} variant="ghost">{value}</Button>)}
-              </div>
+              </div>}
             </li>)}
           </ol>
           {!people.length && <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-700">Aucune personne présente.</p>}

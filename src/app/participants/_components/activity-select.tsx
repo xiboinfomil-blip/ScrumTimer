@@ -75,7 +75,8 @@ export function ActivitySelect() {
         const value = event.target.value;
         if (isPreference(value)) request(value === 'random' ? 'draw' : value);
       }}>
-        <option value="none">Aucune · humeur habituelle</option>
+        <option value="none">Baromètre d’humeur du jour (1–4)</option>
+        <option value="original">Baromètre d’humeur original (1–4)</option>
         <option value="random">Aléatoire chaque jour</option>
         {localMeters.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </NativeSelect>
@@ -88,7 +89,7 @@ export function ActivitySelect() {
         <div className="shrink-0 border-t-4 border-brand bg-slate-50/70 px-4 py-3 sm:px-5">
           <DialogTitle id="activity-preview-title" className="text-lg font-bold">Aperçu des activités</DialogTitle>
           <DialogDescription id="activity-preview-description" className="mt-1 text-xs leading-relaxed text-muted">Découvrez les choix, puis sélectionnez une activité pour toute l’équipe ou laissez le hasard décider.</DialogDescription>
-          <p role="status" aria-live="polite" className="mt-2 text-xs font-semibold text-brand">{mixing ? 'Le hasard mélange les activités…' : meter ? `Activité choisie : ${meter.title}` : 'Aucune activité choisie.'}</p>
+          <p role="status" aria-live="polite" className="mt-2 text-xs font-semibold text-brand">{mixing ? 'Le hasard mélange les activités…' : meter ? `Activité choisie : ${meter.title}` : data?.preference === 'original' ? 'Activité choisie : baromètre d’humeur original.' : 'Activité choisie : baromètre d’humeur du jour.'}</p>
         </div>
         <div className="min-h-0 overflow-y-auto px-4 py-3 sm:px-5" aria-busy={mixing}>
           <ol className="grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2" aria-label="Aperçu des activités">

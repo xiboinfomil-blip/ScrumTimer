@@ -1,4 +1,5 @@
 import type { Mood, TeamState, MoodSlideContext } from '../../types/team';
+import type { LocalMeterData } from '../mood/local-meters.ts';
 
 export function normalizeMoodSlide(value: unknown): MoodSlideContext | null {
   if (!value || typeof value !== 'object') return null;
@@ -28,16 +29,17 @@ export function normalizeTeam(value: unknown): TeamState {
   state.usedMoodMeters = Array.isArray(saved.usedMoodMeters) ? [...new Set(saved.usedMoodMeters.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200))].slice(-2000) : [];
   state.currentMoodSlide = normalizeMoodSlide(saved.currentMoodSlide);
   state.postponed = Array.isArray(saved.postponed) ? [...new Set(saved.postponed)].filter((id): id is string => typeof id === 'string' && state.roster.some(p => p.id === id && p.present)) : [];
-  if (Array.isArray(saved.session)) state.session = [...new Set(saved.session)].filter((id): id is string => typeof id === 'string' && state.roster.some(p => p.id === id && p.present && (p.mood !== null || state.postponed?.includes(id))));
+  if (Array.isArray(saved.session)) state.session = [...new Set(saved.session)].filter((id): id is string => typeof id === 'string' && state.roster.some(p => p.id === id && p.present));
   return state;
 }
 
-export function canStartSession(state: TeamState): boolean {
+export function canStartSession(state: TeamState, activity?: LocalMeterData | null): boolean {
   const present = state.roster.filter(person => person.present);
+  if (activity?.meter) return present.length > 0 && present.every(person => Boolean(activity.answers[person.id]));
   return present.some(person => person.mood !== null && !state.postponed?.includes(person.id)) && present.every(person => person.mood !== null || state.postponed?.includes(person.id));
 }
 
-export function hasValidSession(state: TeamState): boolean {
+export function hasValidSession(state: TeamState, activity?: LocalMeterData | null): boolean {
   const present = state.roster.filter(person => person.present);
-  return canStartSession(state) && state.session.length === present.length && present.every(person => state.session.includes(person.id));
+  return canStartSession(state, activity) && state.session.length === present.length && present.every(person => state.session.includes(person.id));
 }

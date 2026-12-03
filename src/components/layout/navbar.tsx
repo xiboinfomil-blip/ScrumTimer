@@ -15,6 +15,7 @@ import { Smartphone as SmartphoneRounded } from 'lucide-react';
 import { useRemoteHost } from '@/providers/remote-host-provider';
 import { AppInstallButton } from './app-install-button';
 import { TeamNavbarActions } from './team-navbar-actions';
+import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
 
 const steps = [
   { path: '/participants', label: 'Participants', icon: 'people' },
@@ -25,11 +26,12 @@ const steps = [
 export function Navbar() {
   const pathname = usePathname();
   const reduced = useReducedMotion();
-  const { state, activeTeamId, ready, todayRound, cloudStatus, retryCloud } = useTeam();
+  const { state, activeTeamId, ready, todayRound, cloudStatus, retryCloud, sessionMatchesActivity, legacySession } = useTeam();
+  const { data: activity } = useLocalMeter(activeTeamId);
   const { openPairing, scheduleClosePairing, pairingOpen, remote } = useRemoteHost();
   const currentStep = steps.findIndex(step => step.path === pathname);
   const hasPeople = ready && (Boolean(todayRound) || state.roster.some(person => person.present));
-  const canUseTimer = ready && (Boolean(todayRound) || hasValidSession(state));
+  const canUseTimer = ready && (Boolean(todayRound) || (activity !== null && sessionMatchesActivity() && hasValidSession(state, legacySession ? null : activity)));
   const loading = cloudStatus !== 'error' && (!ready || cloudStatus === 'loading');
   const cloudLabel = loading ? 'Connexion…' : cloudStatus === 'saved' ? 'Synchronisé' : cloudStatus === 'saving' ? 'Sauvegarde…' : 'Hors connexion';
   const cloudDescription = cloudStatus === 'saved' ? 'Équipe enregistrée dans Neon.' : loading ? 'Chargement de votre équipe depuis Neon…' : cloudStatus === 'saving' ? 'Enregistrement de l’équipe dans Neon en cours.' : 'Échec de l’enregistrement de l’équipe dans Neon. Réessayez.';
@@ -45,7 +47,7 @@ export function Navbar() {
             const active = currentStep === index;
             const complete = Boolean(todayRound) || index < currentStep;
             const available = index === 0 || (index === 1 ? hasPeople : canUseTimer);
-            const reason = !ready ? 'Chargement de votre équipe…' : index === 1 ? 'Ajoutez au moins une personne présente pour continuer.' : 'Complétez les humeurs et créez le tour de parole pour continuer.';
+            const reason = !ready ? 'Chargement de votre équipe…' : index === 1 ? 'Ajoutez au moins une personne présente pour continuer.' : 'Complétez les réponses et créez le tour de parole pour continuer.';
             const content = <>{active && <motion.span layoutId="navbar-active-step" initial={false} transition={{ duration: reduced ? 0 : .28, ease: [.22, 1, .36, 1] }} className="pointer-events-none absolute inset-x-0 inset-y-1 -z-10 rounded-lg border border-brand/15 bg-blue-50" aria-hidden="true"><span className="absolute inset-x-5 -bottom-px h-0.5 bg-accent" /></motion.span>}<span className={`grid size-8 shrink-0 place-items-center rounded-full border transition-transform duration-200 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none max-[360px]:size-7 ${active ? 'border-brand bg-brand text-white' : complete ? 'border-green-200 bg-success-soft text-success' : 'border-line bg-white text-muted'}`} aria-hidden="true"><NavIcon name={complete && !active ? 'check' : step.icon} className="size-4" /></span><span className="flex min-w-0 items-baseline gap-1.5"><span aria-hidden="true" className="text-[10px] font-medium tabular-nums text-muted max-[1000px]:hidden">0{index + 1}</span><span className="truncate text-xs font-bold max-[1000px]:text-[11px] max-[360px]:text-[10px]">{step.label}</span></span></>;
             const itemClass = `relative isolate flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-2 transition-colors max-[1000px]:gap-1.5 max-[800px]:min-h-11 max-[360px]:gap-1 max-[360px]:px-0.5 motion-reduce:transition-none ${active ? 'text-brand' : complete ? 'text-success hover:bg-white' : available ? 'text-muted hover:bg-white hover:text-brand' : 'text-muted'}`;
             return <li key={step.path} className="min-w-0" data-step-complete={complete} aria-current={active ? 'step' : undefined}>{available ? <ButtonBase aria-label={step.label} aria-current={active ? 'page' : undefined} className={itemClass} variant="ghost" asChild><Link href={step.path}>{content}</Link></ButtonBase> : <ButtonBase disabled aria-label={`${step.label} — ${reason}`} title={reason} className={itemClass} variant="ghost">{content}</ButtonBase>}</li>;

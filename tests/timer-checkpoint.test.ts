@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkpointContext, checkpointDay, parseCheckpoint, penalizeCurrentTimer, previousSpeaker, previousTimer, recoverTimer, restartCurrentTimer, switchTimerSpeaker, type TimerCheckpoint } from '../src/lib/timer/timer-checkpoint.ts';
+import { activityContext, checkpointContext, checkpointDay, parseCheckpoint, penalizeCurrentTimer, previousSpeaker, previousTimer, recoverTimer, restartCurrentTimer, switchTimerSpeaker, type TimerCheckpoint } from '../src/lib/timer/timer-checkpoint.ts';
+import { normalizeLocalMeters } from '../src/lib/mood/local-meters.ts';
 import { MAX_MANUAL_PENALTY, scoreSpeaker, speakerScoreProgress } from '../src/lib/history/session-results.ts';
 import type { TeamState } from '../src/types/team.ts';
 import { rejoinTimer } from '../src/lib/timer/timer-completion.ts';
@@ -50,6 +51,18 @@ test('checkpoint restores transient lineup against authoritative roster before r
   assert.deepEqual(saved?.session, ['alice', 'bob']);
   assert.deepEqual(saved?.postponed, ['bob']);
   assert.equal(saved?.timer.people[0].name, 'Alice');
+});
+
+test('legacy checkpoints retain numeric moods even with incomplete supplementary activity answers', () => {
+  const activity = normalizeLocalMeters({ preference: 'traffic', day: checkpointDay(now), meter: 'traffic', answers: {} }, 'team', checkpointDay(now));
+  const legacy = parseCheckpoint(JSON.stringify(checkpoint()), team, now, activity);
+  assert.ok(legacy);
+  assert.equal(legacy.activity, undefined);
+  assert.equal(legacy.timer.people[0].mood, 3);
+  assert.equal(legacy.timer.people[0].speakingSeconds, 20);
+  assert.ok(parseCheckpoint(JSON.stringify(legacy), team, now, activity));
+  assert.equal(parseCheckpoint(JSON.stringify({ ...checkpoint(), activity: activityContext(activity) }), team, now, activity), null);
+  assert.equal(parseCheckpoint(JSON.stringify(checkpoint()), { ...team, roster: team.roster.map(person => ({ ...person, mood: null })) }, now, activity), null);
 });
 
 test('refresh accounts for background elapsed time and overtime without double counting', () => {

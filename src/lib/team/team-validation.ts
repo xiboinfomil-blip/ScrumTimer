@@ -41,7 +41,7 @@ export function validateTeamInput(value: unknown): TeamState {
   });
   const postponed = input.postponed ?? [];
   if (!Array.isArray(postponed) || postponed.length > 100 || new Set(postponed).size !== postponed.length || postponed.some(value => !id(value) || !roster.some(p => p.id === value && p.present))) throw new Error('Reports invalides.');
-  if (input.session.length > 100 || new Set(input.session).size !== input.session.length || input.session.some(value => !id(value) || !roster.some(p => p.id === value && p.present && (p.mood !== null || postponed.includes(value))))) throw new Error('Session invalide.');
+  if (input.session.length > 100 || new Set(input.session).size !== input.session.length || input.session.some(value => !id(value) || !roster.some(p => p.id === value && p.present))) throw new Error('Session invalide.');
   const used = input.usedMoodMeters ?? [];
   if (!Array.isArray(used) || used.length > 2000 || used.some(value => !id(value, 200)) || new Set(used).size !== used.length) throw new Error('Mood meters invalides.');
   slide(input.currentMoodSlide); // Transient state is validated, but never persisted.

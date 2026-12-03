@@ -15,12 +15,12 @@ export const localMeters = [
 ] as const;
 
 export type LocalMeterId = typeof localMeters[number]['id'];
-export type LocalMeterPreference = 'none' | 'random' | LocalMeterId;
+export type LocalMeterPreference = 'none' | 'original' | 'random' | LocalMeterId;
 export type LocalAnswer = { choice: number; text: string; notes?: string[] };
 export type LocalMeterData = { preference: LocalMeterPreference; day: string; meter: LocalMeterId | null; answers: Record<string, LocalAnswer> };
 
 export function isPreference(value: unknown): value is LocalMeterPreference {
-  return value === 'none' || value === 'random' || localMeters.some(meter => meter.id === value);
+  return value === 'none' || value === 'original' || value === 'random' || localMeters.some(meter => meter.id === value);
 }
 
 export function localDay(now = new Date()): string {
@@ -28,7 +28,7 @@ export function localDay(now = new Date()): string {
 }
 
 export function chooseLocalMeter(preference: LocalMeterPreference, teamId: string, day: string): LocalMeterId | null {
-  if (preference === 'none') return null;
+  if (preference === 'none' || preference === 'original') return null;
   if (preference !== 'random') return preference;
   let hash = 2166136261;
   for (const char of `${teamId}:${day}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);

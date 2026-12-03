@@ -16,9 +16,11 @@ import { useTeam } from '@/providers/team-provider';
 import { freshRound } from '@/lib/team/attendance';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ParticipantLinkButton } from '@/components/ui/participant-link-button';
+import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
 
 export function TeamNavbarActions({ timerTools, onOpenChange }: { timerTools?: ReactNode; onOpenChange?: (open: boolean) => void } = {}) {
   const { activeTeamId, activeTeamName, ready, teams, todayRound, teamBusy, cloudStatus, state, updateTeam, setParticipantOrder, resetToday } = useTeam();
+  const activity = useLocalMeter(activeTeamId);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -29,8 +31,12 @@ export function TeamNavbarActions({ timerTools, onOpenChange }: { timerTools?: R
   const reset = async () => {
     setFresh(false);
     if (todayRound) {
-      if (await resetToday()) router.push(`/participants?team=${activeTeamId}`);
+      if (await resetToday()) {
+        activity.update(current => ({ ...current, answers: {} }));
+        router.push(`/participants?team=${activeTeamId}`);
+      }
     } else if (updateTeam(freshRound)) {
+      activity.update(current => ({ ...current, answers: {} }));
       setParticipantOrder([]);
       router.push(`/participants?team=${activeTeamId}`);
     }
@@ -49,6 +55,6 @@ export function TeamNavbarActions({ timerTools, onOpenChange }: { timerTools?: R
       <DropdownMenuItem asChild><Link href="/help"><HelpOutlineRounded size={20} />Guide d’utilisation</Link></DropdownMenuItem>
     </DropdownMenuContent>
     </DropdownMenu>}</ParticipantLinkButton>
-    <ConfirmDialog open={fresh} title={todayRound ? 'Réinitialiser le point du jour ?' : 'Commencer un nouveau bilan ?'} description={todayRound ? 'Le bilan et les humeurs d’aujourd’hui seront supprimés pour toute l’équipe, sur tous les appareils. Les équipes, participants et bilans des jours précédents sont conservés.' : 'Votre équipe est conservée. Tout le monde sera marqué présent ; les humeurs, les reports et la progression du minuteur seront effacés pour permettre à chacun de choisir à nouveau.'} confirmLabel={todayRound ? 'Réinitialiser aujourd’hui' : 'Recommencer'} danger={Boolean(todayRound)} onClose={() => setFresh(false)} onConfirm={() => void reset()} />
+    <ConfirmDialog open={fresh} title={todayRound ? 'Réinitialiser le point du jour ?' : 'Commencer un nouveau bilan ?'} description={todayRound ? 'Le bilan et les humeurs d’aujourd’hui seront supprimés pour toute l’équipe, sur tous les appareils. Les réponses à l’activité seront aussi effacées dans ce navigateur. Les équipes, participants et bilans précédents sont conservés.' : 'Votre équipe est conservée. Tout le monde sera marqué présent ; les humeurs, les réponses locales, les reports et la progression du minuteur seront effacés pour permettre à chacun de choisir à nouveau.'} confirmLabel={todayRound ? 'Réinitialiser aujourd’hui' : 'Recommencer'} danger={Boolean(todayRound)} onClose={() => setFresh(false)} onConfirm={() => void reset()} />
   </>;
 }

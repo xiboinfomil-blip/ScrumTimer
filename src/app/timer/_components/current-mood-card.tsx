@@ -9,6 +9,8 @@ import { SpeakerMoodPicture } from './speaker-mood-picture';
 import { loadMoodCatalog, loadMoodTitles } from '@/lib/mood/mood-catalog-client';
 import type { Mood, MoodSlideContext } from '@/types/team';
 import { LocalMeterResults } from './local-meter-results';
+import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
+import { useTeam } from '@/providers/team-provider';
 
 function MoodTitle({ context, mood, fallback }: { context?: MoodSlideContext | null; mood: Mood; fallback: string }) {
   const [text, setText] = useState<{ title: string | null; subtitle: string | null }>({ title: null, subtitle: null });
@@ -43,16 +45,19 @@ const faces = ['😣', '😞', '😌', '😊'];
 
 export function CurrentMoodCard({ timer, compact = false }: { timer: StandupTimer; compact?: boolean }) {
   const reduced = useReducedMotion();
+  const { activeTeamId, legacySession } = useTeam();
+  const { data: activity } = useLocalMeter(activeTeamId);
+  const activityOnly = Boolean(activity?.meter && !legacySession);
   const person = timer.person;
   const mood = person?.mood ?? null;
   const detail = mood ? moodDetails[mood] : null;
-  const label = person ? `Humeur de ${person.name} : ${mood ?? 'non renseignée'}${mood ? ' sur 4' : ''}` : 'Aucun passage en cours';
+  const label = activityOnly ? `Réponse de ${person?.name ?? 'la personne en cours'}` : person ? `Humeur de ${person.name} : ${mood ?? 'non renseignée'}${mood ? ' sur 4' : ''}` : 'Aucun passage en cours';
 
   return <section aria-label={label} data-testid="current-speaker-mood" className={`min-w-0 overflow-hidden rounded-lg border bg-white ${detail?.tone ?? 'border-line'}`}>
     <div className="flex items-center justify-between gap-3 border-b border-current/10 px-3 py-2">
-      <h2 className="flex items-center gap-2 text-sm font-bold"><MoodRounded size={20} /> Humeur actuelle</h2>
+      <h2 className="flex items-center gap-2 text-sm font-bold"><MoodRounded size={20} /> {activityOnly ? 'Activité du jour' : 'Humeur actuelle'}</h2>
     </div>
-    {person && mood && detail ? <motion.div key={`${person.id}:${mood}`} initial={reduced ? false : { opacity: 0, y: 10, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: reduced ? 0 : .4, ease: [.22, 1, .36, 1] }} id="speaker-mood" role="group" aria-label={`Humeur de ${person.name} : ${mood} sur 4`} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 p-3">
+    {!activityOnly && (person && mood && detail ? <motion.div key={`${person.id}:${mood}`} initial={reduced ? false : { opacity: 0, y: 10, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: reduced ? 0 : .4, ease: [.22, 1, .36, 1] }} id="speaker-mood" role="group" aria-label={`Humeur de ${person.name} : ${mood} sur 4`} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 p-3">
       <div className={`relative grid ${compact ? 'size-20' : 'size-24'} shrink-0 place-items-center overflow-hidden rounded-xl border border-current/15 bg-white text-4xl shadow-sm`} aria-hidden="true">
         <span>{faces[mood - 1]}</span>
         {person.moodSlide && <SpeakerMoodPicture key={`${person.id}:${person.moodSlide.image}:${mood}`} context={person.moodSlide} mood={mood} card />}
@@ -67,7 +72,7 @@ export function CurrentMoodCard({ timer, compact = false }: { timer: StandupTime
     </motion.div> : <div className={`flex items-center gap-3 ${compact ? 'p-2' : 'min-h-[92px] p-3'}`}>
       <span className="grid size-12 shrink-0 place-items-center rounded-md bg-slate-50 text-muted"><MoodRounded /></span>
       <p className="text-xs leading-relaxed text-muted">{person ? 'Aucune humeur renseignée pour ce passage.' : 'La prochaine humeur apparaîtra avec la personne qui prend la parole.'}</p>
-    </div>}
+    </div>)}
     <LocalMeterResults speakerId={person?.id ?? null} />
   </section>;
 }

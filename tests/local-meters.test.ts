@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseLocalMeter, describeLocalAnswer, localDay, localMeters, normalizeLocalMeters } from '../src/lib/mood/local-meters.ts';
+import { canStartSession, hasValidSession, normalizeTeam } from '../src/lib/team/team-storage.ts';
+import { validateTeamInput } from '../src/lib/team/team-validation.ts';
+import { activityContext, checkpointContext, checkpointDay, parseCheckpoint, type TimerCheckpoint } from '../src/lib/timer/timer-checkpoint.ts';
+import { completedRound } from '../src/lib/history/history.ts';
 
 test('daily selection is stable for a team and fixed choices remain fixed', () => {
   const first = chooseLocalMeter('random', 'team-a', '2026-12-03');
@@ -8,6 +12,8 @@ test('daily selection is stable for a team and fixed choices remain fixed', () =
   assert.equal(first, chooseLocalMeter('random', 'team-a', '2026-12-03'));
   assert.equal(chooseLocalMeter('traffic', 'team-a', '2026-12-03'), 'traffic');
   assert.equal(chooseLocalMeter('none', 'team-a', '2026-12-03'), null);
+  assert.equal(chooseLocalMeter('original', 'team-a', '2026-12-03'), null);
+  assert.equal(normalizeLocalMeters({ preference: 'original' }, 'team-a', '2026-12-03').preference, 'original');
   assert.equal(localDay(new Date('2026-12-03T20:01:00Z')), '2026-12-04');
 });
 
@@ -43,4 +49,34 @@ test('a drawn activity and its answers survive reload but not the next day', () 
   assert.equal(nextDay.meter, chooseLocalMeter('random', 'team-a', '2026-12-04'));
   assert.deepEqual({ ...nextDay.answers }, {});
   assert.equal(normalizeLocalMeters({ ...saved, meter: 'unknown' }, 'team-a', '2026-12-03').meter, chooseLocalMeter('random', 'team-a', '2026-12-03'));
+});
+
+test('activity answers gate the complete present lineup without changing stored moods', () => {
+  const team = normalizeTeam({ roster: [
+    { id: 'a', name: 'Alice', mood: 3 },
+    { id: 'b', name: 'Bob', mood: null },
+    { id: 'c', name: 'Charlie', present: false, mood: null },
+  ], session: ['a', 'b', 'c'] });
+  const saved = { preference: 'traffic', day: '2026-12-03', meter: 'traffic', answers: {
+    a: { choice: 2, text: '' },
+  } };
+  const incomplete = normalizeLocalMeters(saved, 'team', saved.day);
+  assert.equal(canStartSession(team, incomplete), false);
+  const activity = normalizeLocalMeters({ ...saved, answers: { ...saved.answers, b: { choice: 0, text: '' } } }, 'team', saved.day);
+  assert.equal(canStartSession(team, activity), true);
+  assert.equal(hasValidSession(team, activity), true);
+  assert.deepEqual(team.session, ['a', 'b']);
+  assert.equal(validateTeamInput(team).roster[0].mood, 3);
+  assert.equal(canStartSession({ ...team, roster: [] }, activity), false);
+
+  const now = new Date('2026-12-03T08:00:00Z');
+  const people = team.roster.slice(0, 2).map(person => ({ ...person, mood: null, moodSlide: null, done: false, started: false, speakingSeconds: 0, budgetSeconds: 0, timeUp: false, attempts: 0, postponed: false }));
+  const checkpoint: TimerCheckpoint = { version: 1, day: checkpointDay(now), context: checkpointContext(team), activity: activityContext(activity), session: team.session, postponed: [], roundId: null,
+    timer: { people, activeId: 'a', previousId: null, remaining: 120, turnTotal: 120, running: false, turnStarted: false, focusMode: false, managing: false, ended: false, warned: false, deadline: 0 } };
+  assert.ok(parseCheckpoint(JSON.stringify(checkpoint), team, now, activity));
+  assert.equal(parseCheckpoint(JSON.stringify(checkpoint), team, now, incomplete), null);
+  assert.equal(parseCheckpoint(JSON.stringify(checkpoint), team, now, { ...activity, meter: 'weather' }), null);
+  const round = completedRound('round', people);
+  assert.deepEqual(round.people.map(person => person.mood), [null, null]);
+  assert.deepEqual(round.people.map(person => person.meterTitle), [null, null]);
 });

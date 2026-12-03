@@ -20,6 +20,7 @@ import { DefaultMoodMeter, MoodMeterLoading } from './default-mood-meter';
 import { useNotify } from '@/providers/notification-provider';
 import { MoodIcon } from './mood-icon';
 import { MOOD_RETRY_DELAYS } from '@/lib/mood/mood-retry';
+import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
 import { Play as PlayArrowRounded } from 'lucide-react';
 import { Pause as PauseRounded } from 'lucide-react';
 
@@ -162,7 +163,10 @@ function OrderedMeterSlides({ deck, title, retry }: { deck: MoodMeterDeck; title
 }
 
 export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, locked = false, backgroundOnly = false }: { className?: string; mobileVisible?: boolean; onShowPeople?: () => void; locked?: boolean; backgroundOnly?: boolean }) {
-  const { state, updateTeam, activeTeamId, setDailyReady, cloudStatus } = useTeam();
+  const { state, updateTeam, activeTeamId, setDailyReady, cloudStatus, legacySession } = useTeam();
+  const { data: activity } = useLocalMeter(activeTeamId);
+  const activityReady = Boolean(activity);
+  const originalRequested = activity?.preference === 'original' && !legacySession;
   const notify = useNotify();
   const [savingMeter, setSavingMeter] = useState(false);
   const changeController = useRef<AbortController | null>(null);
@@ -192,9 +196,10 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
   }, []);
 
   useEffect(() => {
-    if (!activeTeamId) return;
+    if (!activeTeamId || !activityReady) return;
     const controller = new AbortController();
     setStatus('loading');
+    setDailyReady(false);
     setLoadError('');
     const timeout = setTimeout(() => { controller.abort(); setStatus('error'); }, 50000);
     let active = true;
@@ -209,7 +214,18 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
         if (!response.ok) throw new Error('daily meter');
         let assigned = await response.json();
         if (locked && !assigned.meter) throw new Error('Le baromètre sélectionné est indisponible. Réessayez sans en changer.');
-        if (!locked && (!assigned.meter || !initialHasVotes.current)) {
+        if (!locked && originalRequested && !initialHasVotes.current && assigned.meter?.meterId !== 'original') {
+          const meter = { meterId: 'original', title: 'Baromètre original' };
+          const saved = await fetch('/api/daily-meter', { method: assigned.meter ? 'PATCH' : 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(meter), signal: controller.signal });
+          if (saved.status === 409) {
+            const current = await fetch('/api/daily-meter', { headers, cache: 'no-store', signal: controller.signal });
+            if (!current.ok) throw new Error('daily meter reload');
+            assigned = await current.json();
+          } else {
+            if (!saved.ok) throw new Error('daily meter save');
+            assigned = await saved.json();
+          }
+        } else if (!locked && !originalRequested && (!assigned.meter || !initialHasVotes.current)) {
           const previous = decks.findIndex(item => moodMeterId(item) === assigned.meter?.meterId);
           const candidate = chooseUnusedDeck(decks, initialUsed.current, previous);
           const meter = candidate >= 0 ? { meterId: moodMeterId(decks[candidate]), title: decks[candidate].title } : { meterId: 'original', title: 'Baromètre original' };
@@ -247,7 +263,7 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
     }
     const initial = setTimeout(() => void load(), 0);
     return () => { clearTimeout(initial); active = false; clearTimeout(timeout); controller.abort(); };
-  }, [activeTeamId, catalogRetry, locked]);
+  }, [activeTeamId, catalogRetry, locked, originalRequested, activityReady, setDailyReady]);
 
   const deck = catalog[selection.deck];
   const slide = deck?.slides[selection.slide];
@@ -270,18 +286,18 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deck?.remoteId, retry]);
   useEffect(() => {
-    const usable = Boolean(daily && !savingMeter && (selection.deck === -2 || showSlide));
+    const usable = Boolean(status === 'ready' && daily && !savingMeter && (selection.deck === -2 || showSlide));
     setDailyReady(usable);
     if (locked && !usable) return;
     updateTeam(current => ({ ...current, currentMoodSlide: !backgroundOnly && showSlide ? { title, image: slide.image, slideNumber: selection.slide + 1, meterId: moodMeterId(deck) } : null }));
     // Keep today's assigned slide available for late votes on the timer route.
     // The provider resets readiness when changing teams.
-  }, [slide, showSlide, title, selection.slide, selection.deck, deck, updateTeam, daily, savingMeter, setDailyReady, locked, backgroundOnly]);
+  }, [slide, showSlide, title, selection.slide, selection.deck, deck, updateTeam, daily, savingMeter, setDailyReady, locked, backgroundOnly, status]);
   const autoplayAnimations = () => {
     setPaused(false);
   };
   const hasVotes = state.roster.some(person => person.mood !== null);
-  const canChange = Boolean(!locked && daily && !hasVotes && !savingMeter && status === 'ready' && cloudStatus === 'saved');
+  const canChange = Boolean(!locked && !originalRequested && daily && !hasVotes && !savingMeter && status === 'ready' && cloudStatus === 'saved');
   const selectDeck = async (index: number) => {
     if (!canChange || index === selection.deck || (index !== -2 && (!Number.isInteger(index) || !catalog[index]))) return;
     const controller = new AbortController();
@@ -349,7 +365,7 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
           onClick={() => void selectDeck(chooseUnusedDeck(catalog, state.usedMoodMeters ?? [], selection.deck))} variant="ghost" size="icon"><MoodIcon name="shuffle" className="size-5" /></IconButton>
         </div>
       </div>
-      <p id="daily-meter-note" role="status" className={`flex shrink-0 items-start gap-2 rounded-lg px-2 py-1 text-xs leading-snug ${locked && status === 'ready' ? 'max-[800px]:sr-only' : ''} ${status === 'error' ? 'bg-danger-soft text-danger' : savingMeter || !daily ? 'text-amber-800' : 'text-muted'}`}><MoodIcon name={hasVotes ? 'lock' : 'meter'} className="mt-0.5 size-3.5 shrink-0" /><span>{savingMeter ? 'Enregistrement du baromètre…' : daily ? hasVotes ? 'Verrouillé après le premier vote.' : 'Modifiable avant le premier vote.' : status === 'error' ? 'Baromètre du jour indisponible. Rechargez pour réessayer ; aucun autre baromètre ne sera choisi.' : 'Chargement du baromètre du jour…'}</span></p>
+      <p id="daily-meter-note" role="status" className={`flex shrink-0 items-start gap-2 rounded-lg px-2 py-1 text-xs leading-snug ${locked && status === 'ready' ? 'max-[800px]:sr-only' : ''} ${status === 'error' ? 'bg-danger-soft text-danger' : savingMeter || !daily || (originalRequested && daily.meter.meterId !== 'original') ? 'text-amber-800' : 'text-muted'}`}><MoodIcon name={hasVotes ? 'lock' : 'meter'} className="mt-0.5 size-3.5 shrink-0" /><span>{savingMeter ? 'Enregistrement du baromètre…' : daily ? originalRequested && daily.meter.meterId !== 'original' ? 'Le baromètre du jour est déjà verrouillé : le choix original ne peut pas remplacer les réponses existantes.' : originalRequested ? 'Baromètre original sélectionné pour l’équipe.' : hasVotes ? 'Verrouillé après le premier vote.' : 'Modifiable avant le premier vote.' : status === 'error' ? 'Baromètre du jour indisponible. Rechargez pour réessayer ; aucun autre baromètre ne sera choisi.' : 'Chargement du baromètre du jour…'}</span></p>
       {stacked ? <OrderedMeterSlides key={`${deck.remoteId}:${retry}`} deck={deck} title={title} retry={retry} /> : showSlide ? <MeterSlide key={`${selection.deck}:${selection.slide}:${retry}`} slide={slide}
         title={`${title} — diapositive ${selection.slide + 1}`} paused={!playing} /> : (
         <div key={`${selection.deck}:${pending}`} className={`${meterStage} motion-safe:animate-page-reveal`}>

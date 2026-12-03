@@ -5,25 +5,32 @@ import { useTeam } from '@/providers/team-provider';
 import { useNotify } from '@/providers/notification-provider';
 import { TimerAudio } from '@/lib/timer/audio';
 import { timerFrame } from '@/lib/timer/timer';
-import type { Mood } from '@/types/team';
+import type { Mood, TeamState } from '@/types/team';
 import { completedRound } from '@/lib/history/history';
 import { finishWaitingRound, rejoinTimer, roundSpeakers } from '@/lib/timer/timer-completion';
 import { createId } from '@/lib/team/team-storage';
 import { penalizeCurrentTimer, previousSpeaker, previousTimer, recoverTimer, restartCurrentTimer, switchTimerSpeaker, type TimerState } from '@/lib/timer/timer-checkpoint';
 import { visibleModalDialogs } from '@/lib/timer/modal';
+import { readLocalMeter } from '@/hooks/meeting/use-local-meter';
 
 export function useStandupTimer() {
-  const { state: team, activeTeamId, updateTeam, saveRound, getTimerCheckpoint, storeTimerCheckpoint } = useTeam();
+  const { state: team, activeTeamId, updateTeam, saveRound, getTimerCheckpoint, storeTimerCheckpoint, legacySession } = useTeam();
   const [lateChecking, setLateChecking] = useState(false);
   const [checkpoint] = useState(getTimerCheckpoint);
   const roundId = useRef<string | null>(checkpoint?.roundId ?? null);
   const notify = useNotify();
   const audio = useRef<TimerAudio | null>(null);
   const [timer, setTimer] = useState<TimerState>(() => {
-    if (checkpoint) return recoverTimer(checkpoint.timer, Date.now());
+    const activity = activeTeamId ? readLocalMeter(activeTeamId).data : null;
+    const forActivity = <T extends { mood: Mood | null; moodUpdatedAt: string | null; moodSlide?: TeamState['roster'][number]['moodSlide'] }>(person: T): T =>
+      activity?.meter && !legacySession ? { ...person, mood: null, moodUpdatedAt: null, moodSlide: null } : person;
+    if (checkpoint) {
+      const restored = recoverTimer(checkpoint.timer, Date.now());
+      return { ...restored, people: restored.people.map(forActivity) };
+    }
     const people = team.session.flatMap(id => {
-      const person = team.roster.find(p => p.id === id && p.present && (p.mood || team.postponed?.includes(id)));
-      return person ? [{ ...person, postponed: team.postponed?.includes(id) ?? false, done: false, started: false, speakingSeconds: 0, budgetSeconds: 0, timeUp: false, attempts: 0, manualPenalty: 0 }] : [];
+      const person = team.roster.find(p => p.id === id && p.present);
+      return person ? [{ ...forActivity(person), postponed: team.postponed?.includes(id) ?? false, done: false, started: false, speakingSeconds: 0, budgetSeconds: 0, timeUp: false, attempts: 0, manualPenalty: 0 }] : [];
     });
     return { people, activeId: people.find(p => !p.postponed)?.id ?? null, previousId: null, remaining: team.duration, turnTotal: team.duration, running: false, turnStarted: false, focusMode: false, managing: false, ended: false, warned: false, deadline: 0 };
   });
@@ -201,12 +208,13 @@ export function useStandupTimer() {
   const rejoin = useCallback((id: string, mood?: Mood) => {
     const current = latest.current;
     const target = current.people.find(p => p.id === id && p.postponed && !p.done);
-    if (!target || !(mood ?? target.mood) || (mood !== undefined && ![1, 2, 3, 4].includes(mood))) return;
+    const activity = activeTeamId ? readLocalMeter(activeTeamId).data : null;
+    if (!target || !(mood ?? target.mood ?? (!legacySession && activity?.meter && activity.answers[id])) || (mood !== undefined && ![1, 2, 3, 4].includes(mood))) return;
     const timestamp = new Date().toISOString();
     if (!updateTeam(value => ({ ...value, postponed: value.postponed?.filter(candidate => candidate !== id), roster: value.roster.map(p => p.id === id && mood !== undefined ? { ...p, mood, moodUpdatedAt: timestamp, moodSlide: value.currentMoodSlide ?? null } : p) }))) return;
     const person = { ...target, postponed: false, ...(mood !== undefined ? { mood, moodUpdatedAt: timestamp, moodSlide: preferences.current.currentMoodSlide ?? null } : {}) };
     commit(rejoinTimer(current, person, preferences.current.session));
-  }, [updateTeam, commit]);
+  }, [activeTeamId, updateTeam, commit, legacySession]);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (visibleModalDialogs().length || (event.target instanceof Element && event.target.closest('input,select,textarea,button,a,[contenteditable]')) || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;

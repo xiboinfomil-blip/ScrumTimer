@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ScreenTabs } from '@/components/ui/screen-tabs';
 import { segmentedTabs } from '@/components/ui/styles';
@@ -17,9 +18,10 @@ import { LocalMeterPanel } from './local-meter-panel';
 
 export function MoodPage() {
   const allowed = useStepGuard('mood');
-  const { activeTeamId } = useTeam();
+  const { activeTeamId, legacySession } = useTeam();
+  const params = useSearchParams();
   const { data } = useLocalMeter(activeTeamId);
-  const activity = localMeters.find(item => item.id === data?.meter);
+  const activity = legacySession && params.get('resume') === 'timer' ? undefined : localMeters.find(item => item.id === data?.meter);
   const [view, setView] = useState<'meter' | 'people'>('meter');
   const panels = useViewMotion(view);
   if (!allowed) return null;
@@ -32,7 +34,6 @@ export function MoodPage() {
         tabs={[{ value: 'meter', label: activity ? 'Activité' : 'Baromètre' }, { value: 'people', label: 'Humeurs de l’équipe' }]} />
       <div ref={panels} className={`grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1.5fr)_minmax(340px,.85fr)] items-stretch gap-4 max-[800px]:grid-cols-[minmax(0,1fr)] max-[650px]:gap-2 ${activity ? view === 'people' ? 'min-h-[540px] shrink-0' : '[@media(max-height:450px)]:min-h-[420px] [@media(max-height:450px)]:shrink-0 min-[800px]:min-h-[540px] min-[800px]:shrink-0' : ''}`} data-view={view}>
         {data && (activity ? <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-2 ${view === 'meter' ? '' : 'max-[800px]:hidden'}`}>
-          <MoodMeter backgroundOnly />
           <LocalMeterPanel onShowPeople={() => setView('people')} />
         </div> : <MoodMeter mobileVisible={view === 'meter'} onShowPeople={() => setView('people')} className={view === 'meter' ? '' : 'max-[800px]:hidden'} />)}
         <MoodCheckin className={view === 'people' ? '' : 'max-[800px]:hidden'} />

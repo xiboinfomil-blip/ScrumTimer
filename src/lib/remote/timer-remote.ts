@@ -15,6 +15,7 @@ export interface RemoteSnapshot {
   canVote: boolean;
   canPostpone: boolean;
   canContinue: boolean;
+  activityLocal?: boolean;
   running: boolean;
   remaining: number;
   deadline: number;
@@ -123,7 +124,7 @@ function version(value: unknown): value is string {
 }
 
 export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
-  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists']);
+  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'activityLocal', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists']);
   const participants = Array.isArray(data.participants) ? data.participants : null;
   const validParticipants = participants?.every(person => {
     if (!person || typeof person !== 'object' || Array.isArray(person)) return false;
@@ -149,7 +150,7 @@ export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
       keys.add(list.key);
     }
   }
-  if ((data.blackScreen !== undefined && typeof data.blackScreen !== 'boolean') || (data.manualPenalty !== undefined && (!finite(data.manualPenalty) || !Number.isInteger(data.manualPenalty) || data.manualPenalty < 0 || data.manualPenalty > 1_000_000))) throw new RemoteError(400);
+  if ((data.activityLocal !== undefined && typeof data.activityLocal !== 'boolean') || (data.blackScreen !== undefined && typeof data.blackScreen !== 'boolean') || (data.manualPenalty !== undefined && (!finite(data.manualPenalty) || !Number.isInteger(data.manualPenalty) || data.manualPenalty < 0 || data.manualPenalty > 1_000_000))) throw new RemoteError(400);
   if (!['participants', 'mood', 'timer', 'idle'].includes(data.page as string)
     || !text(data.speaker, 100) || !text(data.nextSpeaker, 100) || !text(data.teamName, 100)
     || !(data.activeId === null || text(data.activeId, 128, false))

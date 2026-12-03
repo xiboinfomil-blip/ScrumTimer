@@ -2,6 +2,7 @@ import type { TeamState } from '../../types/team.ts';
 import { MANUAL_PENALTY_STEP, MAX_MANUAL_PENALTY, validManualPenalty, type SessionSpeaker } from '../history/session-results.ts';
 import { hasValidSession, normalizeTeam } from '../team/team-storage.ts';
 import { timerFrame } from './timer.ts';
+import type { LocalMeterData } from '../mood/local-meters.ts';
 
 export interface TimerState {
   people: (SessionSpeaker & { postponed: boolean; turn?: { remaining: number; turnTotal: number; turnStarted: boolean; ended: boolean; warned: boolean } })[];
@@ -26,7 +27,12 @@ export interface TimerCheckpoint {
   postponed: string[];
   timer: TimerState;
   roundId: string | null;
+  activity?: string;
 }
+
+export const activityContext = (activity?: LocalMeterData | null) => activity?.meter
+  ? JSON.stringify({ day: activity.day, meter: activity.meter, answers: activity.answers })
+  : activity?.preference === 'original' ? JSON.stringify({ day: activity.day, preference: activity.preference }) : '';
 
 /** Current-speaker actions never change the lineup, other speakers or metrics. */
 export function penalizeCurrentTimer(timer: TimerState): TimerState {
@@ -83,15 +89,15 @@ export function invalidatesCheckpoint(previous: TeamState, next: TeamState): boo
     || (previous.session.length > 0 && next.session.length === 0);
 }
 
-export function parseCheckpoint(raw: string | null, team: TeamState, now = new Date()): TimerCheckpoint | null {
+export function parseCheckpoint(raw: string | null, team: TeamState, now = new Date(), activity?: LocalMeterData | null): TimerCheckpoint | null {
   try {
     if (!raw || raw.length > 256000) return null;
     const saved = JSON.parse(raw) as TimerCheckpoint;
-    if (saved.version !== 1 || saved.day !== checkpointDay(now) || saved.context !== checkpointContext(team)
+    if (saved.version !== 1 || saved.day !== checkpointDay(now) || saved.context !== checkpointContext(team) || (saved.activity !== undefined && saved.activity !== activityContext(activity))
       || !Array.isArray(saved.session) || !Array.isArray(saved.postponed)
       || !(saved.roundId === null || (typeof saved.roundId === 'string' && /^[\w-]{1,100}$/.test(saved.roundId)))) return null;
     const context = normalizeTeam({ ...team, session: saved.session, postponed: saved.postponed });
-    if (!hasValidSession(context) || JSON.stringify(context.session) !== JSON.stringify(saved.session)
+    if (!hasValidSession(context, saved.activity === undefined ? null : activity) || JSON.stringify(context.session) !== JSON.stringify(saved.session)
       || JSON.stringify(context.postponed) !== JSON.stringify(saved.postponed)) return null;
     const timer = saved.timer;
     if (!timer || !Array.isArray(timer.people) || timer.people.length !== saved.session.length
@@ -124,19 +130,19 @@ export function recoverTimer(timer: TimerState, now: number): TimerState {
     ? { ...person, speakingSeconds: Math.round((person.speakingSeconds + elapsed) * 1000) / 1000, timeUp: person.timeUp || remaining <= 0 } : person) };
 }
 
-export function readCheckpoint(teamId: string, team: TeamState): TimerCheckpoint | null {
+export function readCheckpoint(teamId: string, team: TeamState, activity?: LocalMeterData | null): TimerCheckpoint | null {
   try {
     const key = checkpointKey(teamId);
     const raw = window.sessionStorage.getItem(key);
-    const saved = parseCheckpoint(raw, team);
+    const saved = parseCheckpoint(raw, team, new Date(), activity);
     if (raw && !saved) window.sessionStorage.removeItem(key);
     return saved;
   } catch { return null; }
 }
 
-export function writeCheckpoint(teamId: string, team: TeamState, timer: TimerState, roundId: string | null): boolean {
+export function writeCheckpoint(teamId: string, team: TeamState, timer: TimerState, roundId: string | null, activity?: LocalMeterData | null, legacy = false): boolean {
   try {
-    window.sessionStorage.setItem(checkpointKey(teamId), JSON.stringify({ version: 1, day: checkpointDay(), context: checkpointContext(team), session: team.session, postponed: team.postponed ?? [], timer, roundId } satisfies TimerCheckpoint));
+    window.sessionStorage.setItem(checkpointKey(teamId), JSON.stringify({ version: 1, day: checkpointDay(), context: checkpointContext(team), ...(legacy ? {} : { activity: activityContext(activity) }), session: team.session, postponed: team.postponed ?? [], timer, roundId } satisfies TimerCheckpoint));
     return true;
   } catch { return false; }
 }

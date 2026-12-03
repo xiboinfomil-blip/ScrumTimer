@@ -187,7 +187,8 @@ export function TeamsPage() {
             <Input ref={nameInput} autoFocus id="new-team-name" value={name} onChange={event => { setName(event.target.value); setCreateError(''); }} placeholder="Ex. Squad Produit" aria-invalid={!!createError} aria-describedby={createError ? 'team-name-hint team-create-error' : 'team-name-hint'} required maxLength={60} disabled={pending} className={`${field} min-h-12 w-full bg-white`} />
             <label htmlFor="new-team-meter" className="mt-2 text-xs font-semibold text-ink">Activité complémentaire par défaut</label>
             <NativeSelect id="new-team-meter" value={meterPreference} disabled={pending} onChange={event => { if (isPreference(event.target.value)) setMeterPreference(event.target.value); }} className={`${field} w-full`}>
-              <option value="none">Aucune · humeur habituelle</option>
+              <option value="none">Baromètre d’humeur du jour (1–4)</option>
+              <option value="original">Baromètre d’humeur original (1–4)</option>
               <option value="random">Aléatoire chaque jour</option>
               {localMeters.map(meter => <option key={meter.id} value={meter.id}>{meter.title}</option>)}
             </NativeSelect>

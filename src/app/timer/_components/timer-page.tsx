@@ -37,8 +37,13 @@ import { TeamNavbarActions } from '@/components/layout/team-navbar-actions';
 export type StandupTimer = ReturnType<typeof useStandupTimer>;
 
 export function TimerPage() {
-  const reduced = useReducedMotion();
   const allowed = useStepGuard('timer');
+  if (!allowed) return null;
+  return <ActiveTimerPage />;
+}
+
+function ActiveTimerPage() {
+  const reduced = useReducedMotion();
   const timer = useStandupTimer();
   const [view, setView] = useState<'timer' | 'prompts'>('timer');
   const [presentationView, setPresentationView] = useState<'timer' | 'notes'>('timer');
@@ -57,7 +62,7 @@ export function TimerPage() {
   const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(() => { setNavbarActions(document.getElementById('timer-navbar-actions')); }, []);
   const panels = useViewMotion(`${view}-${timer.focusMode}`);
-  const { activeTeamId, activeTeamName, state, teams } = useTeam();
+  const { activeTeamId, activeTeamName, teams } = useTeam();
   const isSprint = teams.find(team => team.id === activeTeamId)?.kind === 'sprint';
   const notes = useDailyHints(activeTeamId);
   const refreshNotes = notes.retry;
@@ -79,10 +84,9 @@ export function TimerPage() {
   const lineupPagination = { page: currentLineupPage, capacity: lineupCapacity, onPageChange: setLineupPage, onCapacityChange: setLineupCapacity };
   useEffect(() => { setLineupPage(Math.floor(Math.max(0, index) / lineupCapacity)); }, [index, lineupCapacity]);
   const following = [...timer.people.slice(index + 1), ...timer.people.slice(0, Math.max(0, index))].find(person => !person.done && !person.postponed);
-  const moodById = new Map(state.roster.map(person => [person.id, person.mood]));
   useRemotePage({
     page: 'timer', participants: timer.people.map(person => ({
-      name: person.name, present: true, mood: moodById.get(person.id) ?? null,
+      name: person.name, present: true, mood: person.mood,
       done: person.done, postponed: person.postponed, active: person.id === timer.activeId,
     })), participantPresent: false, participantMood: null, participantIndex: Math.max(0, index), participantCount: timer.people.length, canVote: false, canPostpone: false, canContinue: false,
     speaker: timer.person?.name ?? '', nextSpeaker: following?.name ?? '', teamName: activeTeamName,
@@ -104,13 +108,12 @@ export function TimerPage() {
       case 'black-screen': if (timer.running) timer.toggle(); setBlackScreen(value => !value); break;
     }
   }, timer.people.map(person => person.id));
-  const broadcast = useLiveBroadcast(allowed ? activeTeamId : null, {
+  const broadcast = useLiveBroadcast(activeTeamId, {
     speaker: timer.person?.name ?? '', nextSpeaker: following?.name ?? '', teamName: activeTeamName,
     running: timer.running, remaining: timer.remaining, deadline: timer.deadline,
     completed: timer.people.filter(person => person.done).length, total: timer.people.length,
   });
 
-  if (!allowed) return null;
   if (timer.people.length > 0 && !timer.activeId && timer.people.every(person => person.done)) return <SessionResults timer={{ ...timer, people: roundSpeakers(timer.people) }} />;
 
   return (

@@ -6,9 +6,9 @@ import { localDay, normalizeLocalMeters, type LocalMeterData, type LocalMeterPre
 const prefix = 'standup.local-meter.v1.';
 const memory = new Map<string, LocalMeterData>();
 const unsaved = new Set<string>();
-const changed = 'standup-local-meter-change';
+export const localMeterChanged = 'standup-local-meter-change';
 
-function read(teamId: string): { data: LocalMeterData; unavailable: boolean } {
+export function readLocalMeter(teamId: string): { data: LocalMeterData; unavailable: boolean } {
   try {
     if (unsaved.has(teamId)) return { data: normalizeLocalMeters(memory.get(teamId), teamId), unavailable: true };
     const raw = window.localStorage.getItem(prefix + teamId);
@@ -25,12 +25,12 @@ function write(teamId: string, data: LocalMeterData): boolean {
   let saved = true;
   try { window.localStorage.setItem(prefix + teamId, JSON.stringify(data)); unsaved.delete(teamId); }
   catch { saved = false; unsaved.add(teamId); }
-  window.dispatchEvent(new Event(changed));
+  window.dispatchEvent(new Event(localMeterChanged));
   return saved;
 }
 
 export function setLocalMeterPreference(teamId: string, preference: LocalMeterPreference): boolean {
-  const current = read(teamId).data;
+  const current = readLocalMeter(teamId).data;
   return write(teamId, normalizeLocalMeters({ ...current, preference }, teamId));
 }
 
@@ -38,9 +38,9 @@ export function useLocalMeter(teamId: string | null) {
   const [snapshot, setSnapshot] = useState<{ teamId: string; data: LocalMeterData; unavailable: boolean } | null>(null);
   useEffect(() => {
     if (!teamId) return;
-    const load = () => setSnapshot({ teamId, ...read(teamId) });
+    const load = () => setSnapshot({ teamId, ...readLocalMeter(teamId) });
     load();
-    window.addEventListener(changed, load);
+    window.addEventListener(localMeterChanged, load);
     window.addEventListener('storage', load);
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
@@ -51,11 +51,11 @@ export function useLocalMeter(teamId: string | null) {
     const onVisibility = () => { if (document.visibilityState === 'visible') { load(); schedule(); } };
     document.addEventListener('visibilitychange', onVisibility);
     schedule();
-    return () => { window.removeEventListener(changed, load); window.removeEventListener('storage', load); document.removeEventListener('visibilitychange', onVisibility); clearTimeout(timer); };
+    return () => { window.removeEventListener(localMeterChanged, load); window.removeEventListener('storage', load); document.removeEventListener('visibilitychange', onVisibility); clearTimeout(timer); };
   }, [teamId]);
   const update = useCallback((change: (data: LocalMeterData) => LocalMeterData) => {
     if (!teamId) return;
-    const next = normalizeLocalMeters(change(read(teamId).data), teamId);
+    const next = normalizeLocalMeters(change(readLocalMeter(teamId).data), teamId);
     const saved = write(teamId, next);
     setSnapshot({ teamId, data: next, unavailable: !saved });
   }, [teamId]);
