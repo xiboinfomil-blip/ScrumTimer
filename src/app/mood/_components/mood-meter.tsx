@@ -161,7 +161,7 @@ function OrderedMeterSlides({ deck, title, retry }: { deck: MoodMeterDeck; title
   </div>;
 }
 
-export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, locked = false }: { className?: string; mobileVisible?: boolean; onShowPeople?: () => void; locked?: boolean }) {
+export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, locked = false, backgroundOnly = false }: { className?: string; mobileVisible?: boolean; onShowPeople?: () => void; locked?: boolean; backgroundOnly?: boolean }) {
   const { state, updateTeam, activeTeamId, setDailyReady, cloudStatus } = useTeam();
   const notify = useNotify();
   const [savingMeter, setSavingMeter] = useState(false);
@@ -184,7 +184,7 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
   const [daily, setDaily] = useState<{ day: string; meter: { meterId: string; title: string } } | null>(null);
 
   useEffect(() => {
-    const query = matchMedia('(min-width: 801px)');
+    const query = matchMedia('(min-width: 800px)');
     const update = () => setWide(query.matches);
     update();
     query.addEventListener('change', update);
@@ -273,10 +273,10 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
     const usable = Boolean(daily && !savingMeter && (selection.deck === -2 || showSlide));
     setDailyReady(usable);
     if (locked && !usable) return;
-    updateTeam(current => ({ ...current, currentMoodSlide: showSlide ? { title, image: slide.image, slideNumber: selection.slide + 1, meterId: moodMeterId(deck) } : null }));
+    updateTeam(current => ({ ...current, currentMoodSlide: !backgroundOnly && showSlide ? { title, image: slide.image, slideNumber: selection.slide + 1, meterId: moodMeterId(deck) } : null }));
     // Keep today's assigned slide available for late votes on the timer route.
     // The provider resets readiness when changing teams.
-  }, [slide, showSlide, title, selection.slide, selection.deck, deck, updateTeam, daily, savingMeter, setDailyReady, locked]);
+  }, [slide, showSlide, title, selection.slide, selection.deck, deck, updateTeam, daily, savingMeter, setDailyReady, locked, backgroundOnly]);
   const autoplayAnimations = () => {
     setPaused(false);
   };
@@ -318,6 +318,17 @@ export function MoodMeter({ className = '', mobileVisible = true, onShowPeople, 
   };
   const playing = !paused && (wide || mobileVisible);
 
+  if (backgroundOnly) {
+    if (status === 'error' || conversion === 'error') return <div role="alert" className="shrink-0 rounded-lg bg-danger-soft p-2 text-xs text-danger">
+      Le baromètre nécessaire aux humeurs de 1 à 4 est indisponible.
+      <Button type="button" variant="outline" className="ml-2 min-h-11" onClick={() => {
+        if (status === 'error') setCatalogRetry(value => value + 1);
+        else { setConversion('loading'); setRetry(value => value + 1); }
+      }}>Réessayer</Button>
+    </div>;
+    if (pending || !daily) return <p role="status" className="shrink-0 text-xs text-muted">Chargement du baromètre nécessaire aux humeurs de 1 à 4…</p>;
+    return null;
+  }
   return (
     <section ref={panelRef} className={`flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden rounded-lg border border-line border-t-2 border-t-accent bg-white p-4 max-[650px]:p-3 [@media(max-height:650px)]:gap-1 [@media(max-height:650px)]:p-2.5 ${className}`} aria-labelledby="meter-title">
       <div className="flex shrink-0 items-center justify-between gap-3">

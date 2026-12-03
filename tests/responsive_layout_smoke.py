@@ -40,6 +40,8 @@ with sync_playwright() as p:
     context.route('**/mood-meters/catalog.json', lambda route: route.fulfill(json={'remote': True}))
     page = context.new_page()
     for path in ['/participants', '/mood', '/timer']:
+        if path == '/mood':
+            page.evaluate("localStorage.removeItem('standup.local-meter.v1.' + 'a'.repeat(64))")
         page.goto(BASE + path)
         if path == '/participants':
             page.evaluate("""day => localStorage.setItem('standup.local-meter.v1.' + 'a'.repeat(64),
