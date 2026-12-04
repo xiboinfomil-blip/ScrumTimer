@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Fragment, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { PaginatedList } from '@/components/ui/paginated-list';
 import { useTeam } from '@/providers/team-provider';
 import type { Mood } from '@/types/team';
@@ -32,6 +32,7 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
   const ready = Boolean(activity.data && (meter || dailyReady));
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
+  const descriptionId = useId();
   const present = state.roster.filter(person => person.present).sort((a, b) => {
     const rank = (id: string) => participantOrder.includes(id) ? participantOrder.indexOf(id) : participantOrder.length;
     return rank(a.id) - rank(b.id);
@@ -78,6 +79,10 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
   }, displayed.map(person => person.id));
   return (
     <section className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-white ${meter && (activity.unavailable || !dailyReady) ? 'min-h-[608px]' : 'min-h-0'} ${className}`} aria-labelledby="mood-team-title">
+      <div className="sr-only">
+        {meter ? meter.choiceDescriptions.map((description, index) => <span key={index} id={`${descriptionId}-activity-${index}`}>{description}</span>)
+          : moodChoices.map(choice => <span key={choice.value} id={`${descriptionId}-mood-${choice.value}`}>{choice.description}</span>)}
+      </div>
       <div className="shrink-0 border-b border-line px-4 py-3 max-[650px]:px-3">
         <div className="flex min-h-8 items-center justify-between gap-2">
           <h2 ref={heading} tabIndex={-1} id="mood-team-title" className="min-w-0 rounded text-lg font-bold tracking-tight max-[650px]:text-base">Réponses de l’équipe</h2>
@@ -90,29 +95,27 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
       </div>
       <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 [&_.checkin-list]:gap-2 [&_.checkin-list]:py-0 [&_.paginated-list]:@container max-[650px]:px-2">
       <PaginatedList syncKey="mood" activeId={remotePerson?.id} className="checkin-list" items={displayed} renderItem={person => (
-        <li key={person.id} className={`checkin-person flex shrink-0 flex-wrap content-center items-center gap-x-1 gap-y-1 rounded-md border-b px-2 motion-safe:animate-enter ${meter ? meter.id === 'rose' ? 'h-64 @min-[400px]:h-52' : 'h-60 @min-[400px]:h-44' : 'h-25 @max-[380px]:h-36'} ${answered(person.id, person.mood) ? 'border-success/20 bg-success-soft/30' : 'border-line bg-white hover:bg-slate-50'}`}>
+        <li key={person.id} className={`checkin-person flex shrink-0 flex-wrap content-center items-center gap-x-1 gap-y-1 rounded-md border-b px-2 motion-safe:animate-enter ${meter ? meter.id === 'rose' ? 'h-72 @min-[400px]:h-60' : 'h-64 @min-[400px]:h-48' : 'h-25 @max-[380px]:h-36'} ${answered(person.id, person.mood) ? 'border-success/20 bg-success-soft/30' : 'border-line bg-white hover:bg-slate-50'}`}>
           <strong className="flex min-w-0 basis-full items-center gap-2 text-sm font-semibold" title={person.name}><span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${answered(person.id, person.mood) ? 'bg-success-soft text-success' : 'bg-blue-50 text-brand'}`}>{answered(person.id, person.mood) ? <MoodIcon name="check" className="size-3.5" /> : Array.from(person.name)[0]?.toLocaleUpperCase('fr-FR')}</span><span className="min-w-0 flex-1 truncate">{person.name}</span>
             <span className="shrink-0 text-[10px] font-medium text-muted">{answered(person.id, person.mood) ? meter ? 'Réponse enregistrée' : `Humeur ${person.mood}` : 'À vous'}</span></strong>
           {!meter && <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Humeur de ${person.name} : choisissez de 1 à 4`}>
             {moodChoices.map(choice => (
-              <Fragment key={choice.value}>
-              <Button type="button" className={`relative grid size-11 shrink-0 place-items-center rounded-md border-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:ring-2 aria-pressed:ring-brand/15 aria-pressed:ring-offset-1 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-45 ${choice.tone}`}
-                disabled={!dailyReady} aria-label={`Humeur ${choice.value} pour ${person.name}`} aria-describedby={`mood-choice-${person.id}-${choice.value}`} aria-pressed={person.mood === choice.value}
+              <Button key={choice.value} type="button" className={`relative grid size-11 shrink-0 place-items-center rounded-md border-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:ring-2 aria-pressed:ring-brand/15 aria-pressed:ring-offset-1 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-45 ${choice.tone}`}
+                disabled={!dailyReady} aria-label={`Humeur ${choice.value} pour ${person.name}`} aria-describedby={`${descriptionId}-mood-${choice.value}`} aria-pressed={person.mood === choice.value}
                 onClick={() => chooseMood(person.id, choice.value)} variant="ghost">
                 {choice.value}
               </Button>
-              <span id={`mood-choice-${person.id}-${choice.value}`} className="sr-only">{choice.description}</span>
-              </Fragment>
             ))}
           </div>}
           {meter && <div role="group" aria-label={`${meter.title} de ${person.name}`} data-activity-choices={meter.id} className="grid min-w-0 basis-full grid-cols-2 gap-1 @min-[400px]:grid-cols-3">
-            {meter.choices.map((choice, index) => <Button key={choice} type="button" variant="ghost" title={choice} aria-label={`${choice} pour ${person.name}`} aria-pressed={activity.data?.answers[person.id]?.choice === index} onClick={() => activity.update(current => {
+            {meter.choices.map((choice, index) => <Button key={choice} type="button" variant="ghost" title={meter.choiceDescriptions[index]} aria-label={`${choice} pour ${person.name}`} aria-describedby={`${descriptionId}-activity-${index}`} aria-pressed={activity.data?.answers[person.id]?.choice === index} onClick={() => activity.update(current => {
               if (current.meter !== meter.id) { notify('L’activité a changé. Réessayez votre réponse.', 'warning'); return current; }
               const previous = current.answers[person.id];
               const notes = meter.id === 'rose' ? previous?.notes ?? ['', '', ''] : undefined;
               return { ...current, answers: { ...current.answers, [person.id]: { choice: index, text: notes?.[index] ?? '', ...(notes ? { notes } : {}) } } };
-            })} className={`flex min-h-11 min-w-0 items-center justify-center whitespace-normal rounded-lg border-2 border-transparent px-1 py-1 text-center text-xs leading-tight text-ink hover:border-brand/40 aria-pressed:border-brand aria-pressed:ring-2 aria-pressed:ring-brand/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${localMeterTone(meter.id, index)}`}>{choice}</Button>)}
+            })} className={`flex min-h-11 min-w-0 items-center justify-center whitespace-normal rounded-lg border-2 border-transparent px-1 py-1 text-center text-xs leading-tight text-ink hover:border-brand/40 aria-pressed:border-brand aria-pressed:ring-2 aria-pressed:ring-brand/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-safe:aria-pressed:animate-activity-pop ${localMeterTone(meter.id, index)}`}>{choice}</Button>)}
           </div>}
+          {meter && activity.data?.answers[person.id] && <p className="basis-full px-1 text-xs leading-snug text-muted">{meter.choiceDescriptions[activity.data.answers[person.id].choice]}</p>}
           {meter?.id === 'rose' && <input className={`${field} w-full text-xs`} aria-label={`Précision pour ${person.name}`} placeholder="Précision facultative" maxLength={160} disabled={!activity.data?.answers[person.id]} value={activity.data?.answers[person.id]?.text ?? ''} onChange={event => {
             const text = event.target.value;
             activity.update(current => {

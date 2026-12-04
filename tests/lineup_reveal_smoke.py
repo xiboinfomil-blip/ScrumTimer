@@ -139,6 +139,26 @@ with sync_playwright() as p:
             if motion == 'reduce':
                 assert dialog.evaluate("e => e.getAnimations({subtree:true}).filter(a => a.playState === 'running').length") == 0
             expect(dialog).not_to_be_visible(timeout=10000)
+            activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
+            expect(activity).to_be_visible(timeout=10000)
+            activity_started = monotonic()
+            activity_cards = activity.locator('li[data-activity-id]')
+            expect(activity_cards).to_have_count(15)
+            assert '/participants' in page.url and db['session'] is None
+            if motion == 'no-preference':
+                original_activities = activity_cards.evaluate_all('nodes => nodes.map(n => n.dataset.activityId)')
+                expect(activity.get_by_role('status')).to_have_text('Les activités se mélangent…')
+                page.wait_for_function("original => JSON.stringify([...document.querySelectorAll('[role=dialog] li[data-activity-id]')].map(n => n.dataset.activityId)) !== JSON.stringify(original)", arg=original_activities)
+                assert activity_cards.evaluate_all("""cards => cards.some(card => card.getAnimations().some(animation =>
+                    animation.playState === 'running' && animation.effect.getTiming().duration === 950))"""), 'Activity cards must use the same movement speed'
+            expect(activity.get_by_role('status')).to_have_text('L’activité du jour est prête', timeout=10000)
+            if motion == 'no-preference':
+                assert monotonic() - activity_started >= 2.7, 'Activity shuffle must last three seconds'
+            expect(activity_cards.first).to_have_attribute('data-activity-id', 'barometer-day')
+            expect(activity_cards.first).to_contain_text('Votre activité')
+            if motion == 'reduce':
+                assert activity.evaluate("e => e.getAnimations({subtree:true}).filter(a => a.playState === 'running').length") == 0
+            expect(activity).not_to_be_visible(timeout=10000)
             continue_to_timer(page, width, db)
             assert db['session'] == final, (db['session'], final)
             assert not errors, errors

@@ -31,3 +31,20 @@ const localMeterTones: Record<string, readonly string[]> = {
   rose: ['bg-rose-100', 'bg-amber-100', 'bg-green-100'],
 };
 export const localMeterTone = (meterId: string, choice: number) => localMeterTones[meterId]?.[choice] ?? 'bg-slate-100';
+
+const localMeterMotions: Record<string, string> = {
+  colors: 'motion-safe:animate-activity-spin',
+  thermometer: 'motion-safe:animate-activity-rise',
+  emoji: 'motion-safe:animate-activity-bounce',
+  volume: 'motion-safe:animate-activity-beat',
+  weather: 'motion-safe:animate-activity-float',
+  battery: 'motion-safe:animate-activity-beat',
+  drinks: 'motion-safe:animate-activity-rise',
+  expressions: 'motion-safe:animate-activity-sway',
+  soundtrack: 'motion-safe:animate-activity-bounce',
+  traffic: 'motion-safe:animate-activity-beat',
+  plate: 'motion-safe:animate-activity-sway',
+  mindset: 'motion-safe:animate-activity-spin',
+  rose: 'motion-safe:animate-activity-float',
+};
+export const localMeterMotion = (meterId: string) => localMeterMotions[meterId] ?? '';

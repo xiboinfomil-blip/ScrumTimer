@@ -1,6 +1,7 @@
 """Local activities on the main screen; API traffic is mocked and never reaches Neon."""
 import os
 from copy import deepcopy
+from time import monotonic
 
 from playwright.sync_api import expect, sync_playwright
 from browser_bootstrap import install_browser_bootstrap
@@ -33,7 +34,7 @@ def setup(browser, width, height, blocked=False, motion='reduce', people=2):
 
 def enter_mood(page):
     page.get_by_role('button', name='Continuer vers les humeurs', exact=True).click()
-    page.wait_for_url('**/mood*', timeout=15000)
+    page.wait_for_url('**/mood*', timeout=20000)
 
 
 def show_people(page, width):
@@ -142,8 +143,12 @@ def run(browser, width, height, blocked=False):
         expect(next_button).to_be_disabled()
         for name, choice in [('Alice', '🟢 Prêt'), ('Bob', '🔴 Bloqué')]:
             row = row_for(page, name)
+            explanation = 'Tout roule, prêt à avancer.' if name == 'Alice' else 'Un obstacle empêche d’avancer.'
+            expect(row.get_by_role('button', name=f'{choice} pour {name}', exact=True)).to_have_accessible_description(explanation)
             row.get_by_role('button', name=f'{choice} pour {name}', exact=True).click()
             expect(row.get_by_role('button', name=f'{choice} pour {name}', exact=True)).to_have_attribute('aria-pressed', 'true')
+            expect(row.locator('p')).to_have_text(explanation)
+            assert_row_fits(row, width, height, 'traffic')
             if name == 'Alice':
                 expect(next_button).to_be_disabled()
         expect(next_button).to_be_enabled()
@@ -175,10 +180,19 @@ def run(browser, width, height, blocked=False):
             if width < 1100:
                 page.get_by_role('button', name='Pense-bête & humeur', exact=True).click()
             expect(page.get_by_test_id('local-meter-results')).to_contain_text('Feu tricolore')
-        if width < 1100:
-            page.get_by_role('button', name='Minuteur', exact=True).click()
-        page.locator('#next-button').click()
-        page.locator('#next-button').click()
+        answers = {'Alice': ('🟢', 'Prêt', 'Tout roule, prêt à avancer.'), 'Bob': ('🔴', 'Bloqué', 'Un obstacle empêche d’avancer.')}
+        for turn in range(2):
+            speaker = page.locator('#speaker-name').inner_text()
+            icon, title, explanation = answers[speaker]
+            expect(results.locator('[data-activity-result-icon]')).to_have_text(icon)
+            expect(results.locator('[data-activity-result-title]')).to_have_text(title)
+            expect(results.locator('[data-activity-result-description]')).to_have_text(explanation)
+            expect(page.locator('#speaker-mood')).to_have_count(0)
+            if width < 1100:
+                page.get_by_role('button', name='Minuteur', exact=True).click()
+            page.locator('#next-button').click()
+            if turn == 0 and width < 1100:
+                page.get_by_role('button', name='Pense-bête & humeur', exact=True).click()
         expect(page.get_by_role('region', name='Point quotidien du jour', exact=True)).to_be_visible()
         assert len(db.rounds) == 1
         assert {person['id'] for person in db.rounds[0]['people']} == {'alice', 'bob'}
@@ -187,6 +201,156 @@ def run(browser, width, height, blocked=False):
         assert not db.unexpected and not errors, (db.unexpected, errors)
         bootstrap.assert_no_unexpected_api()
         print(f'PASS local activity and timer results {width}x{height}, storage blocked={blocked}')
+    finally:
+        context.close()
+
+
+def timer_activity_details(browser):
+    for meter in ['colors', 'thermometer', 'emoji', 'volume', 'weather', 'battery', 'drinks',
+                  'expressions', 'soundtrack', 'traffic', 'plate', 'mindset', 'rose']:
+        context, bootstrap, db, page = setup(browser, 320, 568)
+        try:
+            page.goto(BASE + '/participants')
+            expect(page.locator('#team-activity')).to_be_enabled()
+            page.locator('#team-activity').select_option(meter)
+            page.goto(BASE + '/mood')
+            panel = page.locator(f'[data-activity-meter="{meter}"]')
+            expect(panel).to_be_visible()
+            descriptions = panel.locator('[data-activity-choice-description]').all_text_contents()
+            show_people(page, 320)
+            choices = row_for(page, 'Alice').locator('[data-activity-choices] button')
+            choice = choices.last.get_attribute('aria-label').removesuffix(' pour Alice')
+            choices.last.click()
+            row_for(page, 'Bob').locator('[data-activity-choices] button').first.click()
+            page.get_by_role('button', name='Continuer vers le minuteur', exact=True).click()
+            expect(page.locator('#speaker-name')).to_have_text('Alice')
+            page.get_by_role('button', name='Pense-bête & humeur', exact=True).click()
+            result = page.get_by_test_id('local-meter-results')
+            icon, title = choice.split(' ', 1)
+            expect(result.locator('[data-activity-result-icon]')).to_have_text(icon)
+            expect(result.locator('[data-activity-result-title]')).to_have_text(title)
+            expect(result.locator('[data-activity-result-description]')).to_have_text(descriptions[-1])
+            assert not db.unexpected, db.unexpected
+            bootstrap.assert_no_unexpected_api()
+        finally:
+            context.close()
+    print('PASS selected title, explanation and illustration for every activity')
+
+
+def rose_timer_details(browser, width, height, change_in_view=False):
+    context, bootstrap, db, page = setup(browser, width, height)
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('rose')
+        page.goto(BASE + '/mood')
+        show_people(page, width)
+        alice = row_for(page, 'Alice')
+        for choice, note in [('🌹 Réussite', 'Victoire ' * 16),
+                             ('🌵 Difficulté', 'Obstacle ' * 16),
+                             ('🌱 Perspective', 'Idée ' * 16)]:
+            alice.get_by_role('button', name=f'{choice} pour Alice', exact=True).click()
+            alice.get_by_role('textbox', name='Précision pour Alice').fill(note)
+        bob = row_for(page, 'Bob')
+        for choice, note in [('🌹 Réussite', 'Succès ' * 20),
+                             ('🌵 Difficulté', 'Défi ' * 20),
+                             ('🌱 Perspective', 'Projet ' * 20)]:
+            bob.get_by_role('button', name=f'{choice} pour Bob', exact=True).click()
+            bob.get_by_role('textbox', name='Précision pour Bob').fill(note)
+        page.get_by_role('button', name='Continuer vers le minuteur', exact=True).click()
+        expect(page.locator('#speaker-name')).to_have_text('Alice')
+        if width < 1100 or height <= 650:
+            page.get_by_role('button', name='Pense-bête & humeur', exact=True).click()
+        card = page.get_by_test_id('current-speaker-mood')
+        expect(card.locator('[data-activity-result-icon]')).to_have_text('🌱')
+        expect(card.locator('[data-activity-result-title]')).to_have_text('Perspective')
+        expect(card.locator('[data-activity-result-description]')).to_have_text('Une possibilité à venir.')
+        for note in ('Victoire', 'Obstacle', 'Idée'):
+            expect(card).to_contain_text(note)
+        assert card.evaluate('element => element.scrollHeight > element.clientHeight')
+        card.focus()
+        page.keyboard.press('End')
+        page.wait_for_function("""() => {
+            const card = document.querySelector('[data-testid="current-speaker-mood"]');
+            return card.scrollTop + card.clientHeight >= card.scrollHeight - 1;
+        }""")
+        expect(card.locator('summary')).to_be_in_viewport()
+        if change_in_view:
+            card.focus()
+            page.keyboard.press('n')
+        else:
+            page.get_by_role('button', name='Minuteur', exact=True).click()
+            page.locator('#next-button').click()
+        expect(page.locator('#speaker-name')).to_have_text('Bob')
+        if not change_in_view:
+            page.get_by_role('button', name='Pense-bête & humeur', exact=True).click()
+        expect(card.locator('[data-activity-result-title]')).to_have_text('Perspective')
+        assert card.evaluate("""card => {
+            const title = card.querySelector('[data-activity-result-title]').getBoundingClientRect();
+            const icon = card.querySelector('[data-activity-result-icon]').getBoundingClientRect();
+            const bounds = card.getBoundingClientRect();
+            return card.scrollTop === 0 && title.top >= bounds.top && title.bottom <= bounds.bottom &&
+                icon.top >= bounds.top && icon.bottom <= bounds.bottom;
+        }"""), 'The next speaker’s result should be visible without scrolling back'
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print(f'PASS long activity notes and keyboard scrolling {width}x{height}')
+    finally:
+        context.close()
+
+
+def choice_descriptions_with_legacy_ids(browser):
+    context, bootstrap, db, page = setup(browser, 390, 844)
+    db.team['roster'][0]['id'] = 'alice 1'
+    try:
+        page.goto(BASE + '/participants')
+        select = page.locator('#team-activity')
+        expect(select).to_be_enabled()
+        select.select_option('traffic')
+        page.goto(BASE + '/mood')
+        show_people(page, 390)
+        for name in ('Alice', 'Bob'):
+            button = row_for(page, name).get_by_role('button', name=f'🟢 Prêt pour {name}', exact=True)
+            expect(button).to_have_accessible_description('Tout roule, prêt à avancer.')
+        page.goto(BASE + '/participants')
+        expect(select).to_be_enabled()
+        select.select_option('original')
+        page.goto(BASE + '/mood')
+        show_people(page, 390)
+        for name in ('Alice', 'Bob'):
+            button = row_for(page, name).get_by_role('button', name=f'Humeur 1 pour {name}', exact=True)
+            expect(button).to_have_accessible_description('Mauvaise humeur, énergie élevée. Cliquer de nouveau annule le choix.')
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS choice descriptions for participant IDs with spaces')
+    finally:
+        context.close()
+
+
+def activity_reveal_scrolled(browser):
+    context, bootstrap, db, page = setup(browser, 320, 568, motion='no-preference')
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('weather')
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        dialog = page.get_by_role('dialog', name='Place à l’activité du jour.')
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.get_by_role('status')).to_have_text('Les activités se mélangent…')
+        page.wait_for_timeout(2300)
+        region = dialog.get_by_role('region', name='Cartes des activités')
+        region.evaluate("element => element.scrollTo({top: element.scrollHeight, behavior: 'instant'})")
+        assert region.evaluate('element => element.scrollTop > 0')
+        expect(dialog.get_by_role('status')).to_have_text('L’activité du jour est prête')
+        assert region.evaluate("""region => {
+            const choice = region.querySelector('[data-activity-id="weather"]').getBoundingClientRect();
+            const bounds = region.getBoundingClientRect();
+            return choice.top >= bounds.top && choice.bottom <= bounds.bottom;
+        }"""), 'The selected activity should be visible after scrolling the shuffle'
+        page.wait_for_url('**/mood*', timeout=10000)
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS selected activity remains visible after scrolling the reveal')
     finally:
         context.close()
 
@@ -205,6 +369,17 @@ def meter_layouts(browser, width, height):
             panel = page.locator(f'[data-activity-meter="{meter}"]')
             expect(panel).to_be_visible()
             expect(panel.get_by_role('listitem')).to_have_count(count)
+            descriptions = panel.locator('[data-activity-choice-description]')
+            expect(descriptions).to_have_count(count)
+            assert all(text.strip() for text in descriptions.all_text_contents()), meter
+            assert panel.locator('ul').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), (width, meter, 'activity choices overflow horizontally')
+            for card in panel.get_by_role('listitem').all():
+                assert card.evaluate("""card => [...card.querySelectorAll('span:not([aria-hidden])')].every(label => {
+                    const bounds = card.getBoundingClientRect(), rect = label.getBoundingClientRect();
+                    return label.scrollWidth <= label.clientWidth + 1 &&
+                        rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+                        rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+                })"""), (width, meter, 'activity label clipped')
             expect(page.locator('#meter-catalogue-select')).to_have_count(0)
             if width < 800:
                 panel.get_by_role('button', name='Renseigner les réponses').click()
@@ -218,8 +393,9 @@ def meter_layouts(browser, width, height):
             expect(buttons).to_have_count(count)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, meter)
             assert_row_fits(row, width, height, meter)
-            for button in buttons.all():
+            for index, button in enumerate(buttons.all()):
                 assert button.inner_text().strip() == button.get_attribute('aria-label').removesuffix(' pour Alice')
+                expect(button).to_have_accessible_description(descriptions.nth(index).inner_text())
                 button.scroll_into_view_if_needed()
                 box = button.bounding_box()
                 assert box and box['width'] >= 44 and box['height'] >= 44, (width, meter, box)
@@ -232,12 +408,184 @@ def meter_layouts(browser, width, height):
                 if width < 800:
                     page.get_by_role('button', name='Activité', exact=True).click()
                 expect(panel.locator('[data-temperature-markers] span')).to_have_count(2)
+                expect(panel.get_by_text('2 / 2 réponses', exact=True)).to_be_visible()
                 panel.get_by_role('button', name='Effacer les réponses du jour').click()
                 page.get_by_role('dialog', name='Effacer les réponses ?').get_by_role('button', name='Effacer', exact=True).click()
                 expect(panel.locator('[data-temperature-markers] span')).to_have_count(0)
+                expect(panel.get_by_text('0 / 2 réponses', exact=True)).to_be_visible()
         assert not db.unexpected, db.unexpected
         bootstrap.assert_no_unexpected_api()
         print(f'PASS activity layouts {width}x{height}')
+    finally:
+        context.close()
+
+
+def activity_motion(browser, motion):
+    context, bootstrap, db, page = setup(browser, 390, 844, motion=motion)
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.get_by_role('button', name='Aperçu des activités').click()
+        dialog = page.get_by_role('dialog', name='Aperçu des activités')
+        icons = dialog.locator('[data-activity-icon]')
+        expect(icons).to_have_count(13)
+        assert icons.evaluate_all("""icons => icons.every(icon =>
+            (getComputedStyle(icon).animationName !== 'none') === matchMedia('(prefers-reduced-motion: no-preference)').matches)""")
+        dialog.get_by_role('button', name='Fermer').click()
+        for meter in ['colors', 'thermometer', 'emoji', 'volume', 'weather', 'battery', 'drinks',
+                      'expressions', 'soundtrack', 'traffic', 'plate', 'mindset', 'rose']:
+            page.locator('#team-activity').select_option(meter)
+            enter_mood(page)
+            panel = page.locator(f'[data-activity-meter="{meter}"]')
+            expect(panel).to_be_visible()
+            icons = panel.locator('[data-activity-icon]')
+            assert icons.count() >= 3
+            assert icons.evaluate_all("""icons => icons.every(icon => {
+                const animations = icon.getAnimations();
+                return matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? animations.length === 0
+                    : animations.some(animation => animation.playState === 'running' && animation.animationName.startsWith('activity-'));
+            })"""), (meter, motion)
+            expect(panel.get_by_text('0 / 2 réponses', exact=True)).to_be_visible()
+            page.get_by_role('link', name='Retour aux participants').click()
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print(f'PASS every activity illustration and selection preview, motion={motion}')
+    finally:
+        context.close()
+
+
+def activity_keyboard_scroll(browser):
+    context, bootstrap, db, page = setup(browser, 320, 568)
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('weather')
+        enter_mood(page)
+        choices = page.get_by_role('list', name='Choix : Météo du jour')
+        assert choices.evaluate('el => el.scrollHeight > el.clientHeight')
+        choices.focus()
+        expect(choices).to_be_focused()
+        page.keyboard.press('End')
+        page.wait_for_function("document.querySelector('[aria-label=\"Choix : Météo du jour\"]').scrollTop > 0")
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS keyboard scrolling of activity choices')
+    finally:
+        context.close()
+
+
+def activity_reveal(browser, preference):
+    context, bootstrap, db, page = setup(browser, 390, 844)
+    try:
+        page.goto(BASE + '/participants')
+        select = page.locator('#team-activity')
+        expect(select).to_be_enabled()
+        if preference != 'none':
+            select.select_option(preference)
+            if preference == 'random':
+                dialog = page.get_by_role('dialog', name='Aperçu des activités')
+                expect(select).to_have_value('random')
+                dialog.get_by_role('button', name='Fermer').click()
+        if preference == 'traffic':
+            page.evaluate("""id => {
+                const key = 'standup.local-meter.v1.' + id;
+                const data = JSON.parse(localStorage.getItem(key));
+                data.answers.alice = {choice: 1, text: ''};
+                localStorage.setItem(key, JSON.stringify(data));
+                window.dispatchEvent(new Event('standup-local-meter-change'));
+            }""", TEAM_ID)
+        snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
+        data = page.evaluate("id => JSON.parse(localStorage.getItem('standup.local-meter.v1.' + id) || 'null')", TEAM_ID)
+        selected = data['meter'] if data and data['meter'] else ('barometer-original' if preference == 'original' else 'barometer-day')
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        participant_dialog = page.get_by_role('dialog', name='Place au hasard, place à l’équipe.')
+        expect(participant_dialog).to_be_visible()
+        expect(participant_dialog).not_to_be_visible(timeout=10000)
+        activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
+        expect(activity).to_be_visible(timeout=10000)
+        expect(activity.get_by_role('status')).to_have_text('L’activité du jour est prête')
+        expect(activity.locator('li[data-activity-id]').first).to_have_attribute('data-activity-id', selected)
+        page.wait_for_url('**/mood*', timeout=15000)
+        assert page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID) == snapshot
+        if data and data['meter']:
+            expect(page.locator(f'[data-activity-meter="{selected}"]')).to_be_visible()
+            if preference == 'traffic':
+                expect(page.locator('[data-activity-meter="traffic"]').get_by_text('1 / 2 réponses')).to_be_visible()
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print(f'PASS sequential activity reveal preserves {preference} preference')
+    finally:
+        context.close()
+
+
+def activity_reveal_changed(browser):
+    context, bootstrap, db, page = setup(browser, 390, 844)
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('traffic')
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
+        expect(activity).to_be_visible(timeout=10000)
+        page.evaluate("""id => {
+            const key = 'standup.local-meter.v1.' + id;
+            const data = JSON.parse(localStorage.getItem(key));
+            data.preference = data.meter = 'weather';
+            localStorage.setItem(key, JSON.stringify(data));
+            window.dispatchEvent(new Event('standup-local-meter-change'));
+        }""", TEAM_ID)
+        expect(page.get_by_text('L’activité ou ses réponses ont changé. Recommencez la préparation.')).to_be_visible(timeout=10000)
+        assert '/participants' in page.url
+        expect(page.locator('#team-activity')).to_have_value('weather')
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS activity changes during reveal are not misrepresented')
+    finally:
+        context.close()
+
+
+def activity_reveal_cancel(browser):
+    context, bootstrap, db, page = setup(browser, 390, 844)
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('traffic')
+        snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
+        expect(activity).to_be_visible(timeout=10000)
+        activity.press('Escape')
+        expect(activity).not_to_be_visible()
+        page.wait_for_timeout(2000)
+        assert '/participants' in page.url
+        assert page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID) == snapshot
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS cancel during activity reveal keeps the selection and stops navigation')
+    finally:
+        context.close()
+
+
+def activity_reveal_skip(browser):
+    context, bootstrap, db, page = setup(browser, 390, 844, motion='no-preference')
+    try:
+        page.goto(BASE + '/participants')
+        expect(page.locator('#team-activity')).to_be_enabled()
+        page.locator('#team-activity').select_option('weather')
+        snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
+        expect(activity).to_be_visible(timeout=10000)
+        started = monotonic()
+        activity.get_by_role('button', name='Aller aux humeurs').click()
+        page.wait_for_url('**/mood*', timeout=5000)
+        assert monotonic() - started < 3, 'Skipping should not wait for the rest of the reveal'
+        assert page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID) == snapshot
+        expect(page.locator('[data-activity-meter="weather"]')).to_be_visible()
+        assert not db.unexpected, db.unexpected
+        bootstrap.assert_no_unexpected_api()
+        print('PASS skip during activity reveal preserves the selection')
     finally:
         context.close()
 
@@ -260,7 +608,10 @@ def preview_shuffle(browser, width, height, motion):
         })""")
         weather = dialog.get_by_role('button', name='Choisir Météo du jour', exact=True)
         expect(weather).to_have_accessible_description('Décrivez votre journée comme une météo. ☀️ Soleil ☁️ Nuage 🌧️ Pluie ⛈️ Orage 🌫️ Brouillard')
-        weather.click()
+        weather.focus()
+        expect(weather).to_be_focused()
+        page.keyboard.press('Space')
+        expect(weather).to_have_attribute('aria-pressed', 'true')
         before = cards.evaluate_all('nodes => nodes.map(node => node.dataset.activityId)')
         dialog.get_by_role('button', name='Choisir au hasard', exact=True).click()
         if motion == 'no-preference':
@@ -629,8 +980,21 @@ if __name__ == '__main__':
                 run(browser, *size)
             run(browser, 320, 568, blocked=True)
             run(browser, 390, 844, blocked=True)
+            timer_activity_details(browser)
+            rose_timer_details(browser, 320, 568, change_in_view=True)
+            rose_timer_details(browser, 568, 320)
+            choice_descriptions_with_legacy_ids(browser)
+            activity_reveal_scrolled(browser)
             for size in [(320, 568), (320, 701), (568, 320), (768, 1024), (799, 600), (800, 600), (801, 600), (820, 568), (1366, 768)]:
                 meter_layouts(browser, *size)
+            activity_motion(browser, 'reduce')
+            activity_motion(browser, 'no-preference')
+            activity_keyboard_scroll(browser)
+            for preference in ['none', 'original', 'traffic', 'random']:
+                activity_reveal(browser, preference)
+            activity_reveal_changed(browser)
+            activity_reveal_cancel(browser)
+            activity_reveal_skip(browser)
             pagination(browser)
             original_flow(browser)
             original_selection(browser, assigned=False)

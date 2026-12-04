@@ -542,7 +542,7 @@ def main():
                 alice_present.click()
                 assert [command.get('targetIndex') for command in api.commands] == [0, 0, 2, 2], api.commands
                 phone.get_by_role('button', name='Continuer vers les humeurs', exact=True).click()
-                expect(host.locator('#mood-page')).to_be_visible(timeout=10000)
+                expect(host.locator('#mood-page')).to_be_visible(timeout=20000)
                 mood_list = phone.get_by_role('list', name='Humeurs de l’équipe')
                 expect(mood_list.get_by_role('listitem')).to_have_count(3)
                 bob_mood = mood_list.get_by_role('listitem').filter(has_text='Bob')
@@ -1246,5 +1246,40 @@ def synchronized_smoke():
         browser.close()
 
 
+def remote_reveal_smoke():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for motion in ('reduce', 'no-preference'):
+            api = MockAPIs()
+            host_context = browser.new_context(viewport={'width': 1366, 'height': 768}, reduced_motion=motion, service_workers='block')
+            phone_context = browser.new_context(viewport={'width': 320, 'height': 568}, reduced_motion=motion, service_workers='block')
+            host_guard = install_browser_bootstrap(host_context)
+            phone_guard = install_browser_bootstrap(phone_context, intro=False, fullscreen=False)
+            api.register(host_context)
+            api.register(phone_context)
+            try:
+                host, phone = host_context.new_page(), phone_context.new_page()
+                host.goto(BASE + '/participants')
+                expect(host.locator('#participants-page')).to_be_visible()
+                open_phone(phone, REMOTE_URL)
+                expect(phone.get_by_text('En ligne', exact=True)).to_be_visible()
+                phone.get_by_role('button', name='Continuer vers les humeurs', exact=True).click()
+                expect(host.get_by_role('dialog', name='Place au hasard, place à l’équipe.')).to_be_visible()
+                expect(host.get_by_role('dialog', name='Place à l’activité du jour.')).to_be_visible(timeout=10000)
+                expect(host.locator('#mood-page')).to_be_visible(timeout=10000)
+                expect(phone.get_by_role('list', name='Humeurs de l’équipe').get_by_role('listitem')).to_have_count(3)
+                host_guard.assert_no_unexpected_api()
+                phone_guard.assert_no_unexpected_api()
+                print(f'PASS remote sequential reveal, motion={motion}', flush=True)
+            finally:
+                phone_context.close()
+                host_context.close()
+        browser.close()
+
+
 if __name__ == '__main__':
-    synchronized_smoke() if os.environ.get('TIMER_SYNC_ONLY') == '1' else main()
+    if os.environ.get('TIMER_SYNC_ONLY') == '1':
+        synchronized_smoke()
+    else:
+        remote_reveal_smoke()
+        main()

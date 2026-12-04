@@ -32,7 +32,7 @@ export function MoodPage() {
         className={`${segmentedTabs} h-13 border border-slate-200/70 p-1 [&>button]:min-h-11 min-[800px]:hidden [@media(max-height:650px)]:h-11 [@media(max-height:650px)]:border-0 [@media(max-height:650px)]:p-0`}
         label="Panneau du bilan" value={view} onChange={setView}
         tabs={[{ value: 'meter', label: activity ? 'Activité' : 'Baromètre' }, { value: 'people', label: 'Humeurs de l’équipe' }]} />
-      <div ref={panels} className={`grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1.5fr)_minmax(340px,.85fr)] items-stretch gap-4 max-[800px]:grid-cols-[minmax(0,1fr)] max-[650px]:gap-2 ${activity ? view === 'people' ? 'min-h-[540px] shrink-0' : '[@media(max-height:450px)]:min-h-[420px] [@media(max-height:450px)]:shrink-0 min-[800px]:min-h-[540px] min-[800px]:shrink-0' : ''}`} data-view={view}>
+      <div ref={panels} className={`grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1.5fr)_minmax(340px,.85fr)] items-stretch gap-4 max-[800px]:grid-cols-[minmax(0,1fr)] max-[650px]:gap-2 ${activity ? view === 'people' ? 'min-h-[540px] shrink-0' : 'min-h-[520px] shrink-0 min-[800px]:min-h-[540px]' : ''}`} data-view={view}>
         {data && (activity ? <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-2 ${view === 'meter' ? '' : 'max-[800px]:hidden'}`}>
           <LocalMeterPanel onShowPeople={() => setView('people')} />
         </div> : <MoodMeter mobileVisible={view === 'meter'} onShowPeople={() => setView('people')} className={view === 'meter' ? '' : 'max-[800px]:hidden'} />)}

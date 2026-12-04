@@ -17,6 +17,13 @@ test('daily selection is stable for a team and fixed choices remain fixed', () =
   assert.equal(localDay(new Date('2026-12-03T20:01:00Z')), '2026-12-04');
 });
 
+test('every activity choice has a short explanation in the same order', () => {
+  for (const meter of localMeters) {
+    assert.equal(meter.choiceDescriptions.length, meter.choices.length, meter.id);
+    for (const description of meter.choiceDescriptions) assert.ok(description.trim() && description.length <= 60, meter.id);
+  }
+});
+
 test('rose responses preserve several contributions for one person', () => {
   const saved = { preference: 'rose', day: '2026-12-03', meter: 'rose', answers: {
     a: { choice: 1, text: 'Obstacle', notes: ['Victoire', 'Obstacle', ''] },

@@ -16,11 +16,15 @@ import { useViewMotion } from '@/hooks/motion/use-view-motion';
 import { toggleAttendance as toggleTeamAttendance } from '@/lib/team/attendance';
 import { useRemotePage } from '@/providers/remote-host-provider';
 import { ActivitySelect } from './activity-select';
+import { readLocalMeter } from '@/hooks/meeting/use-local-meter';
+import { localMeters } from '@/lib/mood/local-meters';
+import { useNotify } from '@/providers/notification-provider';
 
 export function ParticipantsPage() {
   const { state, activeTeamId, todayRound, updateTeam, participantOrder, setParticipantOrder } = useTeam();
   const router = useRouter();
-  const [reveal, setReveal] = useState<{ people: RevealPerson[]; order: string[] } | null>(null);
+  const notify = useNotify();
+  const [reveal, setReveal] = useState<{ teamId: string; people: RevealPerson[]; order: string[]; activity?: { people: RevealPerson[]; order: string[]; snapshot: string } } | null>(null);
   const [attendanceView, setAttendanceView] = useState(true);
   const panels = useViewMotion(attendanceView);
   const [query, setQuery] = useState('');
@@ -43,10 +47,10 @@ export function ParticipantsPage() {
     updateTeam(current => toggleTeamAttendance(current, id));
   }
   function continueToMood() {
-    if (reveal || !present.length) return;
+    if (reveal || !present.length || !activeTeamId) return;
     const ids = present.map(person => person.id);
     const previous = participantOrder.length === ids.length && ids.every(id => participantOrder.includes(id)) ? participantOrder : ids;
-    setReveal({ people: previous.map(id => ({ id, name: present.find(person => person.id === id)!.name, postponed: false })), order: shuffle(previous, true) });
+    setReveal({ teamId: activeTeamId, people: previous.map(id => ({ id, name: present.find(person => person.id === id)!.name, postponed: false })), order: shuffle(previous, true) });
   }
   useRemotePage({
     page: 'participants', speaker: remotePerson?.name ?? '', nextSpeaker: remotePeople[remoteIndex + 1]?.name ?? '',
@@ -87,12 +91,32 @@ export function ParticipantsPage() {
       </div>}
       <ParticipantsActions present={present.length} onContinue={continueToMood} />
     </section>
-    {reveal && <LineupRevealDialog people={reveal.people} order={reveal.order} onCancel={() => setReveal(null)} onComplete={() => {
-      setReveal(null);
+    {reveal && <LineupRevealDialog key={reveal.activity ? 'activity' : 'people'} activity={Boolean(reveal.activity)} people={reveal.activity?.people ?? reveal.people} order={reveal.activity?.order ?? reveal.order} onCancel={() => setReveal(null)} onComplete={skipped => {
       const ids = state.roster.filter(person => person.present).map(person => person.id);
-      if (ids.length !== reveal.order.length || ids.some(id => !reveal.order.includes(id))) return;
+      if (activeTeamId !== reveal.teamId || ids.length !== reveal.order.length || ids.some(id => !reveal.order.includes(id))) {
+        setReveal(null);
+        notify('L’équipe ou les présences ont changé. Recommencez la préparation.', 'warning');
+        return;
+      }
+      if (!reveal.activity && !skipped) {
+        const data = readLocalMeter(reveal.teamId).data;
+        const selected = data.meter ?? (data.preference === 'original' ? 'barometer-original' : 'barometer-day');
+        const people: RevealPerson[] = [
+          { id: 'barometer-day', name: 'Baromètre du jour', symbol: '🎯', postponed: false },
+          { id: 'barometer-original', name: 'Baromètre original demandé', symbol: '🎯', postponed: false },
+          ...localMeters.map(meter => ({ id: meter.id, name: meter.title, symbol: meter.choices[0].split(' ')[0], postponed: false })),
+        ];
+        setReveal({ ...reveal, activity: { people, order: [selected, ...shuffle(people.map(person => person.id).filter(id => id !== selected), true)], snapshot: JSON.stringify(data) } });
+        return;
+      }
+      if (reveal.activity && reveal.activity.snapshot !== JSON.stringify(readLocalMeter(reveal.teamId).data)) {
+        setReveal(null);
+        notify('L’activité ou ses réponses ont changé. Recommencez la préparation.', 'warning');
+        return;
+      }
+      setReveal(null);
       setParticipantOrder(reveal.order);
-      router.push(`/mood?team=${activeTeamId}`);
+      router.push(`/mood?team=${reveal.teamId}`);
     }} />}
   </div>;
 }

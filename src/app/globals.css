@@ -51,6 +51,20 @@
 	--animate-chart-grow: chart-grow .65s ease-out both;
 	--animate-welcome-float: welcome-float 3s ease-in-out infinite;
 	--animate-welcome-orbit: welcome-orbit 6s ease-in-out infinite;
+	--animate-activity-float: activity-float 3.8s ease-in-out;
+	--animate-activity-sway: activity-sway 3s ease-in-out;
+	--animate-activity-bounce: activity-bounce 2.8s ease-in-out;
+	--animate-activity-beat: activity-beat 2.4s ease-in-out;
+	--animate-activity-rise: activity-rise 3.4s ease-in-out;
+	--animate-activity-spin: activity-spin 3.8s ease-in-out;
+	--animate-activity-pop: activity-pop .4s cubic-bezier(.22, 1, .36, 1) both;
+	@keyframes activity-float { 50% { transform: translateY(-6px); } }
+	@keyframes activity-sway { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+	@keyframes activity-bounce { 40% { transform: translateY(-7px) scale(1.08); } 60% { transform: translateY(0) scale(.96); } }
+	@keyframes activity-beat { 20%, 40% { transform: scale(1.14); } 30%, 50% { transform: scale(1); } }
+	@keyframes activity-rise { 50% { transform: translateY(-5px) scale(1.1); } }
+	@keyframes activity-spin { 50% { transform: rotate(12deg) scale(1.08); } }
+	@keyframes activity-pop { from { opacity: .6; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
 	@keyframes welcome-cover { from { opacity: 0; } to { opacity: 1; } }
 	@keyframes welcome-title { from { opacity: 0; transform: translateY(24px) scale(.9); filter: blur(8px); } to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); } }
 	@keyframes welcome-float { 0%, 100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-14px) rotate(5deg); } }

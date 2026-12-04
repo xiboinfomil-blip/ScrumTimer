@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 
 import { Smile as MoodRounded } from 'lucide-react';
@@ -49,11 +49,23 @@ export function CurrentMoodCard({ timer, compact = false }: { timer: StandupTime
   const { data: activity } = useLocalMeter(activeTeamId);
   const activityOnly = Boolean(activity?.meter && !legacySession);
   const person = timer.person;
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!activityOnly || !element) return;
+    const reset = () => element.scrollTo({ top: 0, behavior: 'instant' });
+    if (element.getClientRects().length) { reset(); return; }
+    const observer = new ResizeObserver(() => {
+      if (element.getClientRects().length) { reset(); observer.disconnect(); }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [activityOnly, person?.id]);
   const mood = person?.mood ?? null;
   const detail = mood ? moodDetails[mood] : null;
   const label = activityOnly ? `Réponse de ${person?.name ?? 'la personne en cours'}` : person ? `Humeur de ${person.name} : ${mood ?? 'non renseignée'}${mood ? ' sur 4' : ''}` : 'Aucun passage en cours';
 
-  return <section aria-label={label} data-testid="current-speaker-mood" className={`min-w-0 overflow-hidden rounded-lg border bg-white ${detail?.tone ?? 'border-line'}`}>
+  return <section ref={card} aria-label={label} tabIndex={activityOnly ? 0 : undefined} data-testid="current-speaker-mood" className={`min-w-0 rounded-lg border bg-white ${activityOnly ? 'min-h-0 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-brand' : 'overflow-hidden'} ${detail?.tone ?? 'border-line'}`}>
     <div className="flex items-center justify-between gap-3 border-b border-current/10 px-3 py-2">
       <h2 className="flex items-center gap-2 text-sm font-bold"><MoodRounded size={20} /> {activityOnly ? 'Activité du jour' : 'Humeur actuelle'}</h2>
     </div>
@@ -73,6 +85,6 @@ export function CurrentMoodCard({ timer, compact = false }: { timer: StandupTime
       <span className="grid size-12 shrink-0 place-items-center rounded-md bg-slate-50 text-muted"><MoodRounded /></span>
       <p className="text-xs leading-relaxed text-muted">{person ? 'Aucune humeur renseignée pour ce passage.' : 'La prochaine humeur apparaîtra avec la personne qui prend la parole.'}</p>
     </div>)}
-    <LocalMeterResults speakerId={person?.id ?? null} />
+    {activityOnly && <LocalMeterResults speakerId={person?.id ?? null} />}
   </section>;
 }

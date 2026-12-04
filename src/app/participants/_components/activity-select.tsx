@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Eye, Shuffle } from 'lucide-react';
+import { Check, Eye, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { field, iconButton, localMeterTone, primaryButton, secondaryButton } from '@/components/ui/styles';
+import { field, iconButton, localMeterMotion, localMeterTone, primaryButton, secondaryButton } from '@/components/ui/styles';
 import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
 import { isPreference, localMeters, type LocalMeterId, type LocalMeterPreference } from '@/lib/mood/local-meters';
 import { shuffle } from '@/lib/team/shuffle';
@@ -86,7 +86,7 @@ export function ActivitySelect() {
     {unavailable && <p role="alert" className="mt-1 text-[10px] leading-tight text-danger">Stockage indisponible : choix en mémoire seulement.</p>}
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-4xl overflow-hidden" aria-labelledby="activity-preview-title" aria-describedby="activity-preview-description">
-        <div className="shrink-0 border-t-4 border-brand bg-slate-50/70 px-4 py-3 sm:px-5">
+        <div className="shrink-0 border-t-4 border-brand bg-gradient-to-r from-blue-50 via-white to-orange-50 px-4 py-3 sm:px-5">
           <DialogTitle id="activity-preview-title" className="text-lg font-bold">Aperçu des activités</DialogTitle>
           <DialogDescription id="activity-preview-description" className="mt-1 text-xs leading-relaxed text-muted">Découvrez les choix, puis sélectionnez une activité pour toute l’équipe ou laissez le hasard décider.</DialogDescription>
           <p role="status" aria-live="polite" className="mt-2 text-xs font-semibold text-brand">{mixing ? 'Le hasard mélange les activités…' : meter ? `Activité choisie : ${meter.title}` : data?.preference === 'original' ? 'Activité choisie : baromètre d’humeur original.' : 'Activité choisie : baromètre d’humeur du jour.'}</p>
@@ -95,12 +95,17 @@ export function ActivitySelect() {
           <ol className="grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2" aria-label="Aperçu des activités">
             {order.map(id => {
               const item = localMeters.find(candidate => candidate.id === id)!;
-              return <motion.li key={item.id} layout={!reduced} transition={{ duration: reduced ? 0 : .55, ease: [.22, 1, .36, 1] }} data-activity-id={item.id} className="min-w-0">
-                <Button type="button" variant="ghost" aria-label={`Choisir ${item.title}`} aria-describedby={`preview-${item.id} choices-${item.id}`} aria-pressed={data?.meter === item.id} disabled={mixing} onClick={() => request(item.id)} className="flex h-full min-h-28 w-full min-w-0 flex-col items-start gap-1 whitespace-normal rounded-lg border border-line bg-white p-3 text-left text-ink hover:border-brand aria-pressed:border-brand aria-pressed:bg-blue-50 focus-visible:outline-2 focus-visible:outline-brand">
-                  <strong className="text-sm">{item.title}</strong>
+              return <motion.li key={item.id} layout={!reduced} transition={{ duration: reduced ? 0 : .55, ease: [.22, 1, .36, 1] }} data-activity-id={item.id} className="relative min-w-0">
+                <Button type="button" variant="ghost" aria-label={`Choisir ${item.title}`} aria-describedby={`preview-${item.id} choices-${item.id}`} aria-pressed={data?.meter === item.id} disabled={mixing} onClick={() => request(item.id)} className="peer absolute inset-0 z-10 h-full w-full rounded-xl bg-transparent hover:bg-transparent disabled:bg-transparent focus-visible:outline-2 focus-visible:outline-brand" />
+                <div className="pointer-events-none flex h-full min-h-28 min-w-0 flex-col items-start gap-1 rounded-xl border border-line bg-white p-3 text-left text-ink shadow-sm peer-hover:border-brand peer-hover:shadow-md peer-aria-pressed:border-brand peer-aria-pressed:bg-blue-50 motion-safe:transition-[border-color,box-shadow]">
+                  <span className="flex w-full min-w-0 items-center gap-2">
+                    <span aria-hidden="true" data-activity-icon className={`grid size-10 shrink-0 place-items-center rounded-xl text-xl ${localMeterTone(item.id, 0)} ${localMeterMotion(item.id)}`}>{item.choices[0].slice(0, item.choices[0].indexOf(' '))}</span>
+                    <strong className="min-w-0 flex-1 text-sm">{item.title}</strong>
+                    {data?.meter === item.id && <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-brand text-white"><Check size={16} /></span>}
+                  </span>
                   <span id={`preview-${item.id}`} className="text-xs font-normal text-muted">{item.description}</span>
                   <span id={`choices-${item.id}`} className="mt-1 flex flex-wrap gap-1">{item.choices.map((choice, index) => <span key={choice} className={`rounded-md px-1.5 py-1 text-[10px] font-medium text-ink ${localMeterTone(item.id, index)}`}>{choice}</span>)}</span>
-                </Button>
+                </div>
               </motion.li>;
             })}
           </ol>
