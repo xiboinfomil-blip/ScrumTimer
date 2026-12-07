@@ -29,7 +29,8 @@ MAX_COMMAND_MS = 2500
 COMMAND_ACTIONS = ('start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next',
                    'scroll-up', 'scroll-down',
                    'participant-previous', 'participant-next', 'attendance-toggle',
-                   'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue')
+                   'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue',
+                   'activity-choice', 'activity-select', 'activity-text')
 
 
 def dismiss_install(phone):
@@ -197,6 +198,15 @@ class MockAPIs:
             person = snapshot['participants'][index]
             if action == 'mood-postpone':
                 return person['present'] and snapshot['canPostpone']
+            if action.startswith('activity-'):
+                activity = snapshot.get('activity')
+                if not person['present'] or not activity:
+                    return False
+                if action == 'activity-choice':
+                    return 0 <= command['choiceIndex'] < len(activity['choices'])
+                if action == 'activity-text':
+                    return activity['textEnabled'] and index == snapshot['participantIndex'] and activity['selected'][index] == command['choiceIndex']
+                return action == 'activity-select'
             return action in ('mood-1', 'mood-2', 'mood-3', 'mood-4') and person['present'] and snapshot['canVote']
         if snapshot['page'] != 'timer' or not snapshot['activeId'] or snapshot['completed'] >= snapshot['total']:
             return False
@@ -315,8 +325,9 @@ class MockAPIs:
                 reply({'error': 'Télécommande indisponible.'}, 409)
                 return
             required = {'requestId', 'action', 'version'}
-            targets_person = command.get('action') in ('attendance-toggle', 'list-previous', 'list-next') or command.get('action', '').startswith('mood-') and command.get('action') != 'mood-continue'
-            assert set(command) == required | ({'targetIndex'} if targets_person else set()), command
+            targets_person = command.get('action') in ('attendance-toggle', 'list-previous', 'list-next') or command.get('action', '').startswith('activity-') or command.get('action', '').startswith('mood-') and command.get('action') != 'mood-continue'
+            extra = ({'choiceIndex'} if command['action'] == 'activity-choice' else {'text', 'choiceIndex'} if command['action'] == 'activity-text' else set())
+            assert set(command) == required | ({'targetIndex'} if targets_person else set()) | extra, command
             if targets_person:
                 assert type(command['targetIndex']) is int and 0 <= command['targetIndex'] < 100
             assert command['action'] in COMMAND_ACTIONS, command
@@ -328,7 +339,8 @@ class MockAPIs:
                 return
             entry['pending'] = {'id': command['requestId'], 'action': command['action'],
                                 'version': command['version'], 'createdAt': now,
-                                **({'targetIndex': command['targetIndex']} if targets_person else {})}
+                                **({'targetIndex': command['targetIndex']} if targets_person else {}),
+                                **{key: command[key] for key in extra}}
             entry.update(lastCommandId=command['requestId'], lastCommandVersion=command['version'])
             self.commands.append(deepcopy(entry['pending']))
             reply({'accepted': True, 'command': entry['pending'], 'serverNow': now, 'transport': 'shared'})
@@ -1377,8 +1389,61 @@ def remote_reveal_smoke():
         browser.close()
 
 
+def remote_activity_smoke():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        api = MockAPIs()
+        host_context = browser.new_context(viewport={'width': 1366, 'height': 768}, reduced_motion='reduce', service_workers='block')
+        phone_context = browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce', service_workers='block')
+        host_guard = install_browser_bootstrap(host_context)
+        phone_guard = install_browser_bootstrap(phone_context, intro=False, fullscreen=False)
+        api.register(host_context)
+        api.register(phone_context)
+        host_context.add_init_script(f"""localStorage.setItem('standup.local-meter.v1.{TEAM_ID}',
+            JSON.stringify({{preference:'random', day:'{mauritius_day()}', meter:'rose', answers:{{}}, automatic:true}}))""")
+        try:
+            host, phone = host_context.new_page(), phone_context.new_page()
+            host.goto(BASE + '/mood')
+            expect(host.locator('#mood-page')).to_be_visible()
+            open_phone(phone, REMOTE_URL)
+            rose = phone.get_by_role('button', name='🌹 Réussite pour Alice <safe>', exact=True)
+            expect(rose).to_be_enabled()
+            rose.click()
+            expect(rose).to_have_attribute('aria-pressed', 'true')
+            note = phone.get_by_role('textbox', name='Précision pour Alice <safe>', exact=True)
+            note.fill('Une réussite')
+            phone.get_by_role('button', name='Enregistrer', exact=True).click()
+            expect(host.get_by_role('textbox', name='Précision pour Alice <safe>', exact=True)).to_have_value('Une réussite')
+            assert host.evaluate("id => JSON.parse(localStorage.getItem('standup.local-meter.v1.' + id)).answers.p0.notes[0]", TEAM_ID) == 'Une réussite'
+            thorn = phone.get_by_role('button', name='🌵 Difficulté pour Alice <safe>', exact=True)
+            thorn.click()
+            expect(thorn).to_have_attribute('aria-pressed', 'true')
+            expect(phone.get_by_role('textbox', name='Précision pour Alice <safe>', exact=True)).to_have_value('')
+            rose.click()
+            expect(phone.get_by_role('textbox', name='Précision pour Alice <safe>', exact=True)).to_have_value('Une réussite')
+            phone.get_by_role('button', name='Page suivante · Humeurs', exact=True).click()
+            bob = phone.get_by_role('button', name='🌱 Perspective pour Bob', exact=True)
+            expect(bob).to_be_enabled()
+            bob.click()
+            expect(bob).to_have_attribute('aria-pressed', 'true')
+            phone.get_by_role('button', name='Page précédente · Humeurs', exact=True).click()
+            phone.get_by_role('button', name='Modifier la précision', exact=True).click()
+            expect(phone.get_by_role('textbox', name='Précision pour Alice <safe>', exact=True)).to_have_value('Une réussite')
+            assert [command['action'] for command in api.commands] == ['activity-choice', 'activity-text', 'activity-choice', 'activity-choice', 'list-next', 'activity-choice', 'list-previous', 'activity-select']
+            assert phone.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID) is None
+            host_guard.assert_no_unexpected_api()
+            phone_guard.assert_no_unexpected_api()
+            print('PASS remote activity choices and per-choice text', flush=True)
+        finally:
+            phone_context.close()
+            host_context.close()
+            browser.close()
+
+
 if __name__ == '__main__':
-    if os.environ.get('TIMER_SYNC_ONLY') == '1':
+    if os.environ.get('TIMER_ACTIVITY_ONLY') == '1':
+        remote_activity_smoke()
+    elif os.environ.get('TIMER_SYNC_ONLY') == '1':
         synchronized_smoke()
         sprint_screen_scroll()
     else:

@@ -8,7 +8,7 @@ import { useTeam } from './team-provider';
 import { usePathname } from 'next/navigation';
 
 export type RemotePageSnapshot = Omit<RemoteSnapshot, 'version'>;
-type RemotePageDispatch = (action: RemoteAction, targetIndex?: number) => void;
+type RemotePageDispatch = (action: RemoteAction, targetIndex?: number, choiceIndex?: number, text?: string) => void;
 interface RemotePageView { snapshot: RemotePageSnapshot; dispatch: RemotePageDispatch; participantIds?: string[] }
 interface SynchronizedList { key: string; ids: string[]; page: number; pages: number; changePage: (page: number) => void }
 interface RemoteHostContextValue {
@@ -81,7 +81,7 @@ export function RemoteHostProvider({ children }: { children: ReactNode }) {
     };
   }, [publish]);
   const sharedLists = lists.filter(list => list.ids.every(id => view.participantIds?.includes(id))).sort((first, second) => first.key.localeCompare(second.key));
-  const dispatch = useCallback((action: RemoteAction, targetIndex?: number) => {
+  const dispatch = useCallback((action: RemoteAction, targetIndex?: number, choiceIndex?: number, text?: string) => {
     if (action === 'scroll-up' || action === 'scroll-down') {
       const page = viewRef.current.snapshot.page;
       const element = page === 'timer' ? document.querySelector<HTMLElement>('#main-content:has([data-page-scroll])')
@@ -92,8 +92,8 @@ export function RemoteHostProvider({ children }: { children: ReactNode }) {
     } else if (action === 'list-previous' || action === 'list-next') {
       const list = sharedLists[targetIndex ?? -1];
       if (list) list.changePage(list.page + (action === 'list-next' ? 1 : -1));
-      else viewRef.current.dispatch(action, targetIndex);
-    } else viewRef.current.dispatch(action, targetIndex);
+      else viewRef.current.dispatch(action, targetIndex, choiceIndex, text);
+    } else viewRef.current.dispatch(action, targetIndex, choiceIndex, text);
   }, [sharedLists]);
   const remote = useTimerRemote(teamId, { ...view.snapshot, ...(scroll?.page === view.snapshot.page ? { scroll: { up: scroll.up, down: scroll.down } } : {}), lists: sharedLists.length ? sharedLists.map(list => ({ key: list.key, indices: list.ids.map(id => view.participantIds!.indexOf(id)), page: list.page, pages: list.pages })) : view.snapshot.lists ?? [], blocked: view.snapshot.blocked || pairingOpen }, { dispatch });
   useEffect(() => { if (remote.phoneConnected) setPairingOpen(false); }, [remote.phoneConnected]);
@@ -131,7 +131,7 @@ export function useRemotePage(snapshot: RemotePageSnapshot, dispatch: RemotePage
   useEffect(() => { dispatchRef.current = dispatch; }, [dispatch]);
   useEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   useEffect(() => { participantIdsRef.current = participantIds; }, [participantIds]);
-  useEffect(() => registerPage({ snapshot: snapshotRef.current, participantIds: participantIdsRef.current, dispatch: (action, targetIndex) => dispatchRef.current(action, targetIndex) }), [registerPage, signature]);
+  useEffect(() => registerPage({ snapshot: snapshotRef.current, participantIds: participantIdsRef.current, dispatch: (action, targetIndex, choiceIndex, text) => dispatchRef.current(action, targetIndex, choiceIndex, text) }), [registerPage, signature]);
 }
 
 export function useSynchronizedList(list: SynchronizedList) {

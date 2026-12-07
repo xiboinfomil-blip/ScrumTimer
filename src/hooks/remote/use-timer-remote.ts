@@ -11,7 +11,7 @@ function hasBlockingModal(snapshot: HostSnapshot): boolean {
   return visibleModalDialogs().some(modal => !(snapshot.blackScreen && modal.querySelector('[data-testid="timer-screensaver"]')));
 }
 
-export function useTimerRemote(teamId: string | null, snapshot: HostSnapshot, actions: { dispatch: (action: RemoteAction, targetIndex?: number) => void }) {
+export function useTimerRemote(teamId: string | null, snapshot: HostSnapshot, actions: { dispatch: (action: RemoteAction, targetIndex?: number, choiceIndex?: number, text?: string) => void }) {
   const [enabled, setEnabled] = useState(false);
   const activationTeam = useRef<string | null>(null);
   const [pair, setPair] = useState<Pair | null>(null);
@@ -83,7 +83,7 @@ export function useTimerRemote(teamId: string | null, snapshot: HostSnapshot, ac
             handled.add(command.id);
             // Lock this version synchronously: an in-flight duplicate cannot act twice.
             live.snapshot = { ...live.snapshot, blocked: true };
-            live.actions.dispatch(command.action, command.targetIndex);
+            live.actions.dispatch(command.action, command.targetIndex, command.choiceIndex, command.text);
           }
           // Even a locally rejected command consumes its version. A dialog or
           // visibility race must not leave the recovered remote permanently locked.

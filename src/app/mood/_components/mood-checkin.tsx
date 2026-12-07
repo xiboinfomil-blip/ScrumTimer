@@ -65,6 +65,25 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
     const timestamp = new Date().toISOString();
     updateTeam(current => ({ ...current, session: [], usedMoodMeters: removing ? current.usedMoodMeters ?? [] : [...new Set([...(current.usedMoodMeters ?? []), ...(current.currentMoodSlide?.meterId ? [current.currentMoodSlide.meterId] : [])])], roster: current.roster.map(p => p.id === person.id ? { ...p, mood: removing ? null : value, moodUpdatedAt: removing ? null : timestamp, moodSlide: removing ? null : current.currentMoodSlide ?? null } : p) }));
   }
+  function chooseActivity(personId: string, index: number) {
+    if (!meter || !displayed.some(person => person.id === personId) || !Number.isInteger(index) || index < 0 || index >= meter.choices.length) return;
+    activity.update(current => {
+      if (current.meter !== meter.id) { notify('L’activité a changé. Réessayez votre réponse.', 'warning'); return current; }
+      const previous = current.answers[personId];
+      const notes = meter.id === 'rose' ? previous?.notes ?? ['', '', ''] : undefined;
+      return { ...current, answers: { ...current.answers, [personId]: { choice: index, text: notes?.[index] ?? '', ...(notes ? { notes } : {}) } } };
+    });
+  }
+  function updateActivityText(personId: string, text: string, expectedChoice?: number) {
+    if (meter?.id !== 'rose' || !displayed.some(person => person.id === personId) || text.length > 160) return;
+    activity.update(current => {
+      if (current.meter !== meter.id || !current.answers[personId] || (expectedChoice !== undefined && current.answers[personId].choice !== expectedChoice)) { notify('L’activité ou la réponse a changé. Réessayez.', 'warning'); return current; }
+      const answer = current.answers[personId];
+      const notes = [...(answer.notes ?? ['', '', ''])];
+      notes[answer.choice] = text;
+      return { ...current, answers: { ...current.answers, [personId]: { ...answer, text, notes } } };
+    });
+  }
   useRemotePage({
     page: 'mood', speaker: remotePerson?.name ?? '', nextSpeaker: displayed[remoteIndex + 1]?.name ?? '', teamName: '',
     activeId: remotePerson?.id ?? null, participants: displayed.map((person, index) => ({
@@ -73,9 +92,10 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
     })), participantPresent: remotePerson?.present ?? false, participantMood: meter ? null : remotePerson?.mood ?? null,
     participantIndex: remotePerson ? remoteIndex : 0, participantCount: displayed.length,
     canVote: ready && !meter, canPostpone: ready && !resuming && !state.session.length, canContinue: ready && (resuming || Boolean(state.session.length) || canStart), activityLocal: Boolean(meter),
+    ...(meter ? { activity: { title: meter.title, choices: [...meter.choices], selected: displayed.map(person => activity.data?.answers[person.id]?.choice ?? null), textEnabled: meter.id === 'rose', text: remotePerson ? activity.data?.answers[remotePerson.id]?.text ?? '' : '' } } : {}),
     running: false, remaining: 0, deadline: 0, completed: 0, total: displayed.length,
     blocked: false,
-  }, (action, targetIndex) => {
+  }, (action, targetIndex, choiceIndex, text) => {
     if (action === 'participant-previous' && displayed.length > 1) setRemoteId(displayed[(remoteIndex - 1 + displayed.length) % displayed.length].id);
     else if (action === 'participant-next' && displayed.length > 1) setRemoteId(displayed[(remoteIndex + 1) % displayed.length].id);
     else if (action.startsWith('mood-') && action !== 'mood-continue' && targetIndex !== undefined && displayed[targetIndex]) {
@@ -83,6 +103,12 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
       setRemoteId(person.id);
       if (action === 'mood-postpone') postpone(person.id);
       else chooseMood(person.id, Number(action.slice(5)) as Mood);
+    }
+    else if (action.startsWith('activity-') && targetIndex !== undefined && displayed[targetIndex]) {
+      const person = displayed[targetIndex];
+      setRemoteId(person.id);
+      if (action === 'activity-choice' && choiceIndex !== undefined) chooseActivity(person.id, choiceIndex);
+      else if (action === 'activity-text' && text !== undefined && choiceIndex !== undefined) updateActivityText(person.id, text, choiceIndex);
     }
     else if (action === 'mood-continue') start();
   }, displayed.map(person => person.id));
@@ -118,23 +144,11 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
             ))}
           </div>}
           {meter && <div role="group" aria-label={`${meter.title} de ${person.name}`} data-activity-choices={meter.id} className="grid min-w-0 basis-full grid-cols-2 gap-1 @min-[400px]:grid-cols-3">
-            {meter.choices.map((choice, index) => <Button key={choice} type="button" variant="ghost" title={meter.choiceDescriptions[index]} aria-label={`${choice} pour ${person.name}`} aria-describedby={`${descriptionId}-activity-${index}`} aria-pressed={activity.data?.answers[person.id]?.choice === index} onClick={() => activity.update(current => {
-              if (current.meter !== meter.id) { notify('L’activité a changé. Réessayez votre réponse.', 'warning'); return current; }
-              const previous = current.answers[person.id];
-              const notes = meter.id === 'rose' ? previous?.notes ?? ['', '', ''] : undefined;
-              return { ...current, answers: { ...current.answers, [person.id]: { choice: index, text: notes?.[index] ?? '', ...(notes ? { notes } : {}) } } };
-            })} className={`flex min-h-11 min-w-0 items-center justify-center whitespace-normal rounded-lg border-2 border-transparent px-1 py-1 text-center text-xs leading-tight text-ink hover:border-brand/40 aria-pressed:border-brand aria-pressed:ring-2 aria-pressed:ring-brand/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-safe:aria-pressed:animate-activity-pop ${localMeterTone(meter.id, index)}`}>{choice}</Button>)}
+            {meter.choices.map((choice, index) => <Button key={choice} type="button" variant="ghost" title={meter.choiceDescriptions[index]} aria-label={`${choice} pour ${person.name}`} aria-describedby={`${descriptionId}-activity-${index}`} aria-pressed={activity.data?.answers[person.id]?.choice === index} onClick={() => chooseActivity(person.id, index)} className={`flex min-h-11 min-w-0 items-center justify-center whitespace-normal rounded-lg border-2 border-transparent px-1 py-1 text-center text-xs leading-tight text-ink hover:border-brand/40 aria-pressed:border-brand aria-pressed:ring-2 aria-pressed:ring-brand/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-safe:aria-pressed:animate-activity-pop ${localMeterTone(meter.id, index)}`}>{choice}</Button>)}
           </div>}
           {meter && activity.data?.answers[person.id] && <p className="basis-full px-1 text-xs leading-snug text-muted">{meter.choiceDescriptions[activity.data.answers[person.id].choice]}</p>}
           {meter?.id === 'rose' && <input className={`${field} w-full text-xs`} aria-label={`Précision pour ${person.name}`} placeholder="Précision facultative" maxLength={160} disabled={!activity.data?.answers[person.id]} value={activity.data?.answers[person.id]?.text ?? ''} onChange={event => {
-            const text = event.target.value;
-            activity.update(current => {
-              if (current.meter !== meter.id || !current.answers[person.id]) { notify('L’activité ou la réponse a changé. Réessayez.', 'warning'); return current; }
-              const answer = current.answers[person.id];
-              const notes = [...(answer.notes ?? ['', '', ''])];
-              notes[answer.choice] = text;
-              return { ...current, answers: { ...current.answers, [person.id]: { ...answer, text, notes } } };
-            });
+            updateActivityText(person.id, event.target.value);
           }} />}
           {!resuming && <div className="flex min-w-0 basis-full flex-wrap gap-1">
             <Button type="button" variant="ghost" disabled={Boolean(state.session.length)} aria-pressed={Boolean(state.postponed?.includes(person.id))} aria-label={`${state.postponed?.includes(person.id) ? 'Annuler le report du passage de' : 'Reporter le passage de'} ${person.name}`} onClick={() => postpone(person.id)} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-brand hover:bg-blue-50 disabled:opacity-50">{state.postponed?.includes(person.id) ? 'Annuler le report' : 'Reporter le passage'}</Button>

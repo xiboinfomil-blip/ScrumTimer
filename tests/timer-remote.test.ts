@@ -686,3 +686,28 @@ test('workflow remote actions are constrained to the active page and participant
   assert.equal(isCommandAllowed({ ...mood, canContinue: false }, { action: 'mood-continue', version: 'v1' }), false);
   assert.equal(isCommandAllowed({ ...snapshot, page: 'idle' }, { action: 'start', version: 'v1' }), false);
 });
+
+test('activity commands carry bounded choices and text and respect participant and version guards', () => {
+  const mood: RemoteSnapshot = { ...snapshot, page: 'mood', activityLocal: true,
+    activity: { title: 'Rose', choices: ['Réussite', 'Difficulté', 'Perspective'], selected: [0, null], textEnabled: true, text: 'Bonjour' } };
+  assert.deepEqual(validateRemoteSnapshot(mood), mood);
+  const choice = validateRemoteCommand({ requestId, action: 'activity-choice', version: 'v1', targetIndex: 1, choiceIndex: 2 });
+  assert.equal(isCommandAllowed(mood, choice), true);
+  assert.equal(isCommandAllowed(mood, { ...choice, choiceIndex: 3 }), false);
+  assert.equal(isCommandAllowed({ ...mood, version: 'v2' }, choice), false);
+  assert.equal(isCommandAllowed({ ...mood, participants: mood.participants.map((person, index) => ({ ...person, present: index === 0 })) }, choice), false);
+  const note = validateRemoteCommand({ requestId, action: 'activity-text', version: 'v1', targetIndex: 0, choiceIndex: 0, text: 'Une précision' });
+  assert.equal(isCommandAllowed(mood, note), true);
+  assert.equal(commandRemoteEntry({ ...entry(), snapshot: mood }, note, now).pending?.text, note.text);
+  assert.equal(isCommandAllowed(mood, { ...note, targetIndex: 1 }), false);
+  assert.equal(isCommandAllowed(mood, { ...note, choiceIndex: 1 }), false);
+  assert.equal(isCommandAllowed({ ...mood, activity: { ...mood.activity!, selected: [null, null] } }, note), false);
+  assert.equal(isCommandAllowed({ ...mood, activity: { ...mood.activity!, textEnabled: false } }, note), false);
+  assert.equal(isCommandAllowed({ ...mood, blocked: true }, note), false);
+  assert.equal(isCommandAllowed({ ...mood, activity: undefined }, note), false);
+  rejectsStatus(() => validateRemoteCommand({ ...choice, choiceIndex: 5 }), 400);
+  rejectsStatus(() => validateRemoteCommand({ ...choice, text: 'unexpected' }), 400);
+  rejectsStatus(() => validateRemoteCommand({ ...note, text: 'x'.repeat(161) }), 400);
+  rejectsStatus(() => validateRemoteSnapshot({ ...mood, activity: { ...mood.activity!, selected: [0, 3] } }), 400);
+  rejectsStatus(() => validateRemoteSnapshot({ ...mood, activity: { ...mood.activity!, text: 'x'.repeat(161) } }), 400);
+});

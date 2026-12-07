@@ -129,6 +129,11 @@ elseif op=='command' then
       if not s.canContinue then return cjson.encode({error=409}) end
     elseif input.action=='participant-previous' or input.action=='participant-next' then
       if not has(s.activeId) or s.activeId=='' or s.participantCount<=1 then return cjson.encode({error=409}) end
+    elseif input.action=='activity-choice' or input.action=='activity-select' or input.action=='activity-text' then
+      local person=s.participants[input.targetIndex+1]
+      if not has(s.activeId) or not person or not person.present or not has(s.activity) then return cjson.encode({error=409}) end
+      if input.action=='activity-choice' and (input.choiceIndex<0 or input.choiceIndex>=#s.activity.choices) then return cjson.encode({error=409}) end
+      if input.action=='activity-text' and (not s.activity.textEnabled or input.targetIndex~=s.participantIndex or not has(s.activity.selected[input.targetIndex+1]) or s.activity.selected[input.targetIndex+1]~=input.choiceIndex) then return cjson.encode({error=409}) end
     elseif input.action=='mood-1' or input.action=='mood-2' or input.action=='mood-3' or input.action=='mood-4' or input.action=='mood-postpone' then
       local person=s.participants[input.targetIndex+1]
       if not has(s.activeId) or s.activeId=='' or input.targetIndex<0 or not person or not person.present then return cjson.encode({error=409}) end
@@ -139,7 +144,8 @@ elseif op=='command' then
   if has(pending()) or e.lastCommandId==input.requestId or e.lastCommandVersion==input.version then return cjson.encode({error=409}) end
   e.pending={id=input.requestId,action=input.action,version=input.version,createdAt=now}
   if input.targetIndex~=nil then e.pending.targetIndex=input.targetIndex end
-  if input.targetIndex~=nil then e.pending.targetIndex=input.targetIndex end
+  if input.choiceIndex~=nil then e.pending.choiceIndex=input.choiceIndex end
+  if input.text~=nil then e.pending.text=input.text end
   e.lastCommandId=input.requestId
   e.lastCommandVersion=input.version
 end

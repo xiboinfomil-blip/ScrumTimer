@@ -39,6 +39,14 @@ function validPhoneId(value: string | null): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 }
 
+function ActivityText({ name, initial, disabled, save }: { name: string; initial: string; disabled: boolean; save: (text: string) => void }) {
+  const [text, setText] = useState(initial);
+  return <div className="mt-2 flex gap-2">
+    <input aria-label={`Précision pour ${name}`} maxLength={160} value={text} onChange={event => setText(event.target.value)} disabled={disabled} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-400 px-2 text-sm" placeholder="Précision facultative" />
+    <Button type="button" disabled={disabled || text === initial} onClick={() => save(text)} className="min-h-11 rounded-lg bg-brand px-3 text-xs font-bold text-white disabled:bg-slate-100 disabled:text-slate-600">Enregistrer</Button>
+  </div>;
+}
+
 export function TimerRemotePage() {
   const reducedMotion = useReducedMotion();
   const credentials = useRef<Credentials | null>(null);
@@ -155,7 +163,7 @@ export function TimerRemotePage() {
     return () => clearTimeout(timeout);
   }, [pending, snapshot?.version]);
 
-  async function command(action: RemoteCommand['action'], targetIndex?: number) {
+  async function command(action: RemoteCommand['action'], targetIndex?: number, choiceIndex?: number, text?: string) {
     if (!usable || !snapshot || !credentials.current || pendingRef.current || (snapshot.blackScreen && action !== 'black-screen' && action !== 'start')) return;
     pendingRef.current = true; setPending(true); setConfirmNext(null);
     setConfirmRestart(null);
@@ -166,7 +174,7 @@ export function TimerRemotePage() {
       bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
       const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
       const requestId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-      const response = await fetch('/api/timer-remote', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credentials.current.token}`, 'X-Remote-Phone-Id': credentials.current.phoneId }, body: JSON.stringify({ operation: 'command', id: credentials.current.id, command: { requestId, action, version: snapshot.version, ...(targetIndex === undefined ? {} : { targetIndex }) } }), signal: AbortSignal.timeout(5000) });
+      const response = await fetch('/api/timer-remote', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credentials.current.token}`, 'X-Remote-Phone-Id': credentials.current.phoneId }, body: JSON.stringify({ operation: 'command', id: credentials.current.id, command: { requestId, action, version: snapshot.version, ...(targetIndex === undefined ? {} : { targetIndex }), ...(choiceIndex === undefined ? {} : { choiceIndex }), ...(text === undefined ? {} : { text }) } }), signal: AbortSignal.timeout(5000) });
       if (!mounted.current) return;
       if (response.ok) awaitingVersion.current = snapshot.version;
       setMessage(response.ok ? 'Commande envoyée · en attente du minuteur.' : response.status === 409 ? 'Le minuteur a changé. Réessayez après synchronisation.' : 'Commande non envoyée. Vérifiez la connexion.');
@@ -229,7 +237,7 @@ export function TimerRemotePage() {
             <div><p className="text-[10px] font-bold uppercase text-brand">Étape 2 · Humeurs</p><h2 id="remote-mood-title" className="text-xl font-bold text-ink">Toute l’équipe</h2></div>
             {!snapshot.activityLocal && <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">{people.filter(person => person.mood !== null).length} / {people.length} prêtes</span>}
           </div>
-          <p className="px-1 text-xs leading-relaxed text-slate-700">{snapshot.activityLocal ? 'Les réponses à cette activité se renseignent sur l’écran principal.' : 'Choisissez une humeur pour chaque personne présente.'}</p>
+          <p className="px-1 text-xs leading-relaxed text-slate-700">{snapshot.activity ? `${snapshot.activity.title} · choisissez une réponse pour chaque personne présente.` : snapshot.activityLocal ? 'L’activité est en cours de chargement.' : 'Choisissez une humeur pour chaque personne présente.'}</p>
           {pageNavigation()}
           <ol aria-label="Humeurs de l’équipe" className="flex flex-col gap-2">
             {visiblePeople.map(({ person, index }) => <li key={`${index}-${person.name}`} aria-current={person.active ? 'true' : undefined} data-remote-active={person.active ? 'true' : undefined} className={`rounded-2xl border bg-white p-3 shadow-sm shadow-blue-900/5 ${person.active ? 'border-brand ring-2 ring-brand/15' : 'border-[#dce4e1]'}`}>
@@ -246,6 +254,12 @@ export function TimerRemotePage() {
                   ['4', 'mood-4', 'border-yellow-700 bg-yellow-50 text-yellow-950 aria-pressed:bg-yellow-400 aria-pressed:text-yellow-950'],
                 ] as const).map(([value, action, color]) => <Button key={value} type="button" aria-label={`Humeur ${value} pour ${person.name}`} aria-pressed={person.mood === Number(value)} disabled={!usable || !person.present || !snapshot.canVote || pending} onClick={() => void command(action, index)} className={`min-h-11 rounded-lg border-2 text-sm font-extrabold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 ${color}`} variant="ghost">{value}</Button>)}
               </div>}
+              {snapshot.activity && <div className="grid grid-cols-2 gap-2" role="group" aria-label={`${snapshot.activity.title} de ${person.name}`}>
+                {snapshot.activity.choices.map((choice, choiceIndex) => <Button key={choice} type="button" aria-label={`${choice} pour ${person.name}`} aria-pressed={snapshot.activity!.selected[index] === choiceIndex} disabled={!usable || !person.present || pending} onClick={() => void command('activity-choice', index, choiceIndex)} className="min-h-11 rounded-lg border-2 border-control bg-white px-2 text-xs font-bold text-ink aria-pressed:border-brand aria-pressed:bg-blue-50 disabled:bg-slate-100 disabled:text-slate-600" variant="ghost">{choice}</Button>)}
+              </div>}
+              {snapshot.activity?.textEnabled && snapshot.activity.selected[index] !== null && (person.active
+                ? <ActivityText key={`${index}-${snapshot.activity.selected[index]}-${snapshot.activity.text}`} name={person.name} initial={snapshot.activity.text} disabled={!usable || pending} save={text => void command('activity-text', index, snapshot.activity!.selected[index] ?? undefined, text)} />
+                : <Button type="button" disabled={!usable || pending} onClick={() => void command('activity-select', index)} className="mt-2 min-h-11 rounded-lg border border-control px-3 text-xs font-bold text-brand" variant="ghost">Modifier la précision</Button>)}
             </li>)}
           </ol>
           {!people.length && <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-700">Aucune personne présente.</p>}

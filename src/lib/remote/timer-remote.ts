@@ -16,6 +16,7 @@ export interface RemoteSnapshot {
   canPostpone: boolean;
   canContinue: boolean;
   activityLocal?: boolean;
+  activity?: { title: string; choices: string[]; selected: (number | null)[]; textEnabled: boolean; text: string };
   running: boolean;
   remaining: number;
   deadline: number;
@@ -42,6 +43,8 @@ export interface RemoteCommand {
   id: string;
   action: RemoteAction;
   targetIndex?: number;
+  choiceIndex?: number;
+  text?: string;
   version: string;
   createdAt: number;
 }
@@ -49,9 +52,10 @@ export interface RemoteCommand {
 export type RemoteAction = 'start' | 'pause' | 'previous' | 'next' | 'restart' | 'penalty' | 'black-screen'
   | 'list-previous' | 'list-next' | 'scroll-up' | 'scroll-down'
   | 'participant-previous' | 'participant-next' | 'attendance-toggle' | 'participant-continue'
-  | 'mood-1' | 'mood-2' | 'mood-3' | 'mood-4' | 'mood-postpone' | 'mood-continue';
+  | 'mood-1' | 'mood-2' | 'mood-3' | 'mood-4' | 'mood-postpone' | 'mood-continue'
+  | 'activity-choice' | 'activity-select' | 'activity-text';
 
-export type RemoteCommandPayload = Pick<RemoteCommand, 'action' | 'targetIndex' | 'version'> & { requestId: string };
+export type RemoteCommandPayload = Pick<RemoteCommand, 'action' | 'targetIndex' | 'choiceIndex' | 'text' | 'version'> & { requestId: string };
 export type RemoteTransport = 'shared' | 'instance';
 export type RemoteStatus = 'waiting' | 'online' | 'stale';
 export const REMOTE_PAIR_TTL = 4 * 60 * 60 * 1000;
@@ -125,7 +129,7 @@ function version(value: unknown): value is string {
 }
 
 export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
-  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'activityLocal', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists', 'scroll']);
+  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'activityLocal', 'activity', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists', 'scroll']);
   const participants = Array.isArray(data.participants) ? data.participants : null;
   const validParticipants = participants?.every(person => {
     if (!person || typeof person !== 'object' || Array.isArray(person)) return false;
@@ -154,6 +158,15 @@ export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
   if (data.scroll !== undefined) {
     const scroll = remoteObject(data.scroll, ['up', 'down']);
     if (typeof scroll.up !== 'boolean' || typeof scroll.down !== 'boolean') throw new RemoteError(400);
+  }
+  if (data.activity !== undefined) {
+    const activity = remoteObject(data.activity, ['title', 'choices', 'selected', 'textEnabled', 'text']);
+    if (data.page !== 'mood' || data.activityLocal !== true || !text(activity.title, 100, false)
+      || !Array.isArray(activity.choices) || activity.choices.length < 1 || activity.choices.length > 5
+      || !activity.choices.every(choice => text(choice, 100, false))
+      || !Array.isArray(activity.selected) || activity.selected.length !== participants?.length
+      || !activity.selected.every(choice => choice === null || (Number.isInteger(choice) && choice >= 0 && choice < (activity.choices as unknown[]).length))
+      || typeof activity.textEnabled !== 'boolean' || typeof activity.text !== 'string' || activity.text.length > 160) throw new RemoteError(400);
   }
   if ((data.activityLocal !== undefined && typeof data.activityLocal !== 'boolean') || (data.blackScreen !== undefined && typeof data.blackScreen !== 'boolean') || (data.manualPenalty !== undefined && (!finite(data.manualPenalty) || !Number.isInteger(data.manualPenalty) || data.manualPenalty < 0 || data.manualPenalty > 1_000_000))) throw new RemoteError(400);
   if (!['participants', 'mood', 'timer', 'idle'].includes(data.page as string)
@@ -192,13 +205,18 @@ export function validateRemoteRequestId(value: unknown): string {
 }
 
 export function validateRemoteCommand(value: unknown): RemoteCommandPayload {
-  const data = remoteObject(value, ['requestId', 'action', 'targetIndex', 'version']);
+  const data = remoteObject(value, ['requestId', 'action', 'targetIndex', 'choiceIndex', 'text', 'version']);
   const requestId = validateRemoteRequestId(data.requestId);
-  if (!version(data.version) || !['start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next', 'scroll-up', 'scroll-down', 'participant-previous', 'participant-next', 'attendance-toggle', 'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue'].includes(data.action as string)) throw new RemoteError(400);
-  const targetsPerson = data.action === 'attendance-toggle' || /^mood-[1-4]$/.test(data.action as string) || data.action === 'mood-postpone' || data.action === 'list-previous' || data.action === 'list-next';
+  if (!version(data.version) || !['start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next', 'scroll-up', 'scroll-down', 'participant-previous', 'participant-next', 'attendance-toggle', 'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue', 'activity-choice', 'activity-select', 'activity-text'].includes(data.action as string)) throw new RemoteError(400);
+  const targetsPerson = data.action === 'attendance-toggle' || /^mood-[1-4]$/.test(data.action as string) || data.action === 'mood-postpone' || data.action === 'list-previous' || data.action === 'list-next' || ['activity-choice', 'activity-select', 'activity-text'].includes(data.action as string);
   if (targetsPerson ? !Number.isInteger(data.targetIndex) || (data.targetIndex as number) < 0 || (data.targetIndex as number) > 99 : data.targetIndex !== undefined) throw new RemoteError(400);
+  if (data.action === 'activity-choice' || data.action === 'activity-text'
+    ? !Number.isInteger(data.choiceIndex) || (data.choiceIndex as number) < 0 || (data.choiceIndex as number) > 4 : data.choiceIndex !== undefined) throw new RemoteError(400);
+  if (data.action === 'activity-text' ? typeof data.text !== 'string' || data.text.length > 160 : data.text !== undefined) throw new RemoteError(400);
   return { requestId, action: data.action as RemoteCommand['action'], version: data.version,
-    ...(targetsPerson ? { targetIndex: data.targetIndex as number } : {}) };
+    ...(targetsPerson ? { targetIndex: data.targetIndex as number } : {}),
+    ...(data.action === 'activity-choice' || data.action === 'activity-text' ? { choiceIndex: data.choiceIndex as number } : {}),
+    ...(data.action === 'activity-text' ? { text: data.text as string } : {}) };
 }
 
 export type RemotePost = { operation: 'create' }
@@ -236,7 +254,7 @@ function validTargetIndex(snapshot: RemoteSnapshot, targetIndex: number | undefi
   return Number.isInteger(targetIndex) && targetIndex! >= 0 && targetIndex! < snapshot.participants.length;
 }
 
-export function isCommandAllowed(snapshot: RemoteSnapshot | null, command: Pick<RemoteCommand, 'action' | 'targetIndex' | 'version'>): boolean {
+export function isCommandAllowed(snapshot: RemoteSnapshot | null, command: Pick<RemoteCommand, 'action' | 'targetIndex' | 'choiceIndex' | 'text' | 'version'>): boolean {
   if (!snapshot || snapshot.blocked || snapshot.version !== command.version) return false;
   if (command.action === 'scroll-up' || command.action === 'scroll-down') {
     return !snapshot.blackScreen && snapshot.page !== 'idle' && Boolean(snapshot.scroll?.[command.action === 'scroll-up' ? 'up' : 'down']);
@@ -254,7 +272,11 @@ export function isCommandAllowed(snapshot: RemoteSnapshot | null, command: Pick<
       ? snapshot.participantCount > 1
       : validTargetIndex(snapshot, command.targetIndex)
         && snapshot.participants[command.targetIndex!].present
-        && ((/^mood-[1-4]$/.test(command.action) && snapshot.canVote) || (command.action === 'mood-postpone' && snapshot.canPostpone)));
+        && ((/^mood-[1-4]$/.test(command.action) && snapshot.canVote) || (command.action === 'mood-postpone' && snapshot.canPostpone)
+          || (Boolean(snapshot.activity) && (command.action === 'activity-select'
+            || (command.action === 'activity-choice' && Number.isInteger(command.choiceIndex) && command.choiceIndex! >= 0 && command.choiceIndex! < snapshot.activity!.choices.length)
+            || (command.action === 'activity-text' && snapshot.activity!.textEnabled && command.targetIndex === snapshot.participantIndex
+              && snapshot.activity!.selected[command.targetIndex!] === command.choiceIndex && typeof command.text === 'string' && command.text.length <= 160)))));
   if (snapshot.page !== 'timer' || !snapshot.activeId || snapshot.completed >= snapshot.total) return false;
   if (snapshot.blackScreen) return command.action === 'black-screen' || command.action === 'start';
   switch (command.action) {
@@ -296,7 +318,9 @@ export function commandRemoteEntry(entry: RemoteEntry, payload: RemoteCommandPay
   if (remoteStatus(entry, now) !== 'online' || !isCommandAllowed(entry.snapshot, payload)) throw new RemoteError(409);
   if (pendingRemoteCommand(entry, now) || entry.lastCommandId === payload.requestId || entry.lastCommandVersion === payload.version) throw new RemoteError(409);
   const command: RemoteCommand = { id: payload.requestId, action: payload.action, version: payload.version, createdAt: now,
-    ...(payload.targetIndex === undefined ? {} : { targetIndex: payload.targetIndex }) };
+    ...(payload.targetIndex === undefined ? {} : { targetIndex: payload.targetIndex }),
+    ...(payload.choiceIndex === undefined ? {} : { choiceIndex: payload.choiceIndex }),
+    ...(payload.text === undefined ? {} : { text: payload.text }) };
   return { ...entry, pending: command, lastCommandId: command.id, lastCommandVersion: command.version };
 }
 
