@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { pruneHistoryStatement } from '../src/lib/history/retention.ts';
-import { authorizedMaintenance, maintainDatabase } from '../src/lib/persistence/maintenance.ts';
+import { authorizedMaintenance, maintainDailyHints, maintainDatabase } from '../src/lib/persistence/maintenance.ts';
 import { readFileSync } from 'node:fs';
 import type { SQL } from 'drizzle-orm';
 import ts from 'typescript';
@@ -123,7 +123,69 @@ test('actual cron route authenticates before database access, never caches, and 
   assert.doesNotMatch(await response.text(), /private|token|connection/);
   assert.equal(invalidations, 2);
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.deepEqual(config.crons, [{ path: '/api/cron/cleanup', schedule: '0 2 * * *' }]);
+  assert.deepEqual(config.crons, [
+    { path: '/api/cron/cleanup', schedule: '0 2 * * *' },
+    { path: '/api/cron/cleanup-notes', schedule: '0 20 * * *' },
+  ]);
+});
+
+test('scheduled notes cleanup crosses the Mauritius day boundary across teams and is idempotent', async () => {
+  const engine = new PGlite();
+  try {
+    await engine.exec(`CREATE TABLE participant_daily_hints (team_id text, day date);
+      INSERT INTO participant_daily_hints VALUES
+      ('a','2026-10-16'),('b','2026-10-16'),('a','2026-10-17');`);
+    const client = {
+      async execute(query: SQL) {
+        const compiled = new PgDialect().sqlToQuery(query);
+        return engine.query(compiled.sql, compiled.params);
+      },
+    } as unknown as Parameters<typeof maintainDailyHints>[0];
+    assert.equal(await maintainDailyHints(client, new Date('2026-10-16T19:59:59Z')), 0);
+    assert.equal((await engine.query('SELECT * FROM participant_daily_hints')).rows.length, 3);
+    assert.equal(await maintainDailyHints(client, new Date('2026-10-16T20:00:00Z')), 2);
+    assert.deepEqual((await engine.query('SELECT team_id FROM participant_daily_hints')).rows, [{ team_id: 'a' }]);
+    assert.equal(await maintainDailyHints(client, new Date('2026-10-16T20:01:00Z')), 0);
+  } finally { await engine.close(); }
+});
+
+test('notes cron authenticates before database access and reports database failures', async () => {
+  const source = readFileSync(new URL('../src/app/api/cron/cleanup-notes/route.ts', import.meta.url), 'utf8');
+  const secret = 'fixture-cron-secret-'.repeat(3);
+  const environment: { CRON_SECRET?: string } = {};
+  let connectionCalls = 0, cleanupCalls = 0, failure = false;
+  const connection = {};
+  const modules: Record<string, unknown> = {
+    '@/lib/persistence/database': { database: () => { connectionCalls++; return connection; } },
+    '@/lib/persistence/maintenance': { authorizedMaintenance, maintainDailyHints: async (db: unknown) => {
+      assert.equal(db, connection); cleanupCalls++;
+      if (failure) throw new Error('private database connection and token');
+      return 2;
+    } },
+  };
+  const handlers: { GET?: (request: Request) => Promise<Response> } = {};
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+    exports: handlers, Response, process: { env: environment }, require: (name: string) => {
+      assert.ok(Object.hasOwn(modules, name)); return modules[name];
+    },
+  });
+  const request = (authorization?: string) => new Request('https://example.test/api/cron/cleanup-notes', { headers: authorization ? { authorization } : {} });
+  assert.equal((await handlers.GET!(request(`Bearer ${secret}`))).status, 401);
+  environment.CRON_SECRET = secret;
+  const unauthorized = await handlers.GET!(request());
+  assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.get('cache-control'), 'no-store');
+  assert.equal(connectionCalls, 0);
+  assert.equal(cleanupCalls, 0);
+  const success = await handlers.GET!(request(`Bearer ${secret}`));
+  assert.equal(success.status, 200);
+  assert.equal(success.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await success.json(), { ok: true, deleted: 2 });
+  failure = true;
+  const error = await handlers.GET!(request(`Bearer ${secret}`));
+  assert.equal(error.status, 503);
+  assert.equal(error.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(await error.text(), /private|token|connection/);
 });
 
 test('history retention keeps five newest per team regardless of age, resolves ties and is idempotent', async () => {

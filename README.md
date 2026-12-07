@@ -219,21 +219,26 @@ Executer `npm run db:verify` pour voir la taille totale, la taille des tables/in
 
 L'historique conserve les **cinq bilans termines les plus recents par equipe, sans limite d'age** : tri par date decroissante, puis identifiant croissant pour les egalites. Il ne supprime pas les cinq plus recents. La lecture et l'ecriture d'historique appliquent cette limite ; le portail et le classement utilisent la meme regle. La fenetre du graphique d'activite de cinq jours reste distincte de la retention.
 
-Le [service de maintenance](src/lib/persistence/maintenance.ts) est execute par [GET /api/cron/cleanup](src/app/api/cron/cleanup/route.ts). La [configuration Vercel](vercel.json) planifie un passage quotidien :
+Le [service de maintenance](src/lib/persistence/maintenance.ts) est execute par [GET /api/cron/cleanup](src/app/api/cron/cleanup/route.ts). La [configuration Vercel](vercel.json) planifie aussi un nettoyage distinct des notes par [GET /api/cron/cleanup-notes](src/app/api/cron/cleanup-notes/route.ts) :
 
 ```json
 {
-	"crons": [{ "path": "/api/cron/cleanup", "schedule": "0 2 * * *" }]
+	"crons": [
+		{ "path": "/api/cron/cleanup", "schedule": "0 2 * * *" },
+		{ "path": "/api/cron/cleanup-notes", "schedule": "0 20 * * *" }
+	]
 }
 ```
 
 1. Faire une sauvegarde/branche Neon avant d'activer cette politique : les bilans excedentaires et leurs passages sont supprimes definitivement. Les donnees deja supprimees par l'ancienne regle de cinq jours ne peuvent pas etre restaurees par le code.
 2. Sur le projet Vercel **maitre uniquement**, ajouter une variable serveur **Production** `CRON_SECRET`, aleatoire, sans espace et d'au moins **32 caracteres**, generee par un gestionnaire de mots de passe. Ne jamais utiliser un prefixe `NEXT_PUBLIC_`, ni placer le secret dans Git, une URL ou le portail. `DATABASE_URL` doit deja etre configuree sur ce projet.
 3. Deployer le maitre depuis la racine du depot. Vercel envoie automatiquement `Authorization: Bearer <CRON_SECRET>` ; aucune bibliotheque de cron ni planification SQL supplementaire n'est necessaire. Ce changement ne requiert aucune migration de schema.
-4. Verifier **Settings > Cron Jobs** puis les logs d'execution. L'expression correspond a **02:00 UTC / 06:00 Maurice**, une fois par jour ; sur Hobby l'appel peut survenir n'importe quand dans cette heure. Les crons automatiques concernent les deploiements de production, pas le serveur local.
+4. Verifier **Settings > Cron Jobs** puis les logs d'execution. La maintenance generale reste a **02:00 UTC / 06:00 Maurice** ; le nettoyage des notes cible **20:00 UTC / minuit a Maurice**. Sur Hobby chaque appel peut survenir n'importe quand dans l'heure indiquee ; meme sur les autres plans, une execution peut echouer ou etre manquee. Les crons automatiques concernent les deploiements de production, pas le serveur local.
 5. Pour une execution manuelle, utiliser **Run** dans le tableau de bord Vercel apres verification de la sauvegarde et de la base cible. Un appel HTTP manuel exige le meme en-tete d'autorisation. Ne pas ouvrir le point de terminaison comme un lien public.
 
 Chaque passage nettoie toutes les equipes, meme inactives : bilans au-dela des cinq retenus (passages supprimes en cascade), notes et selections de barometres des jours precedents a Maurice, anciens check-ins, etats OAuth expires et sessions Jira dont la limite absolue est atteinte. Un jeton d'acces Jira expire ne suffit pas a supprimer une session encore renouvelable. Les diapositives, titres, identifiants de barometres et anciennes identites ne sont supprimes que s'ils ne sont plus references. Les equipes, membres actifs, bilans retenus, choix du jour et liste des barometres deja utilises restent intacts ; aucun fichier image, SVG ou PowerPoint n'est stocke en base par ce mecanisme.
+
+Le nettoyage de minuit supprime uniquement les notes des jours precedents pour toutes les equipes ; il conserve les notes du nouveau jour et peut etre relance sans risque. La maintenance generale continue aussi de supprimer les anciennes notes.
 
 Le nettoyage utilise une transaction avec verrou PostgreSQL partage entre instances, verrous d'equipes, delais de verrou/requete limites et invalidation du cache de lecture de l'instance. Les autres instances gardent leur TTL existant de cinq secondes. Les appels repetes sont idempotents ; une erreur annule la transaction et retourne 503 sans detail de connexion. La reponse contient uniquement les nombres de lignes supprimees par categorie (le compte des bilans n'inclut pas separement leurs passages en cascade). Les logs Vercel doivent etre surveilles : les echecs ne sont pas automatiquement retentes, et les executions peuvent etre manquees ou dupliquees. La prochaine execution reprend les donnees restantes. Pour une base volumineuse, fractionner la maintenance avant d'augmenter les delais.
 

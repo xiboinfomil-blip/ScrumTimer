@@ -10,14 +10,14 @@ async function batch(db: Database, statements: SQL[]) {
 }
 const lock = (teamId: string) => sql`SELECT id FROM teams WHERE id=${teamId} FOR UPDATE`;
 // Global, strictly-past-day cleanup also expires teams that are never reopened.
-const prune = (day: string) => sql`DELETE FROM participant_daily_hints WHERE day < ${day}::date`;
+export const pruneDailyHintsStatement = (day: string) => sql`DELETE FROM participant_daily_hints WHERE day < ${day}::date`;
 const hintsStatement = (teamId: string, day: string) => sql`SELECT h.participant_id AS "participantId",h.hint,h.revision FROM participant_daily_hints h JOIN team_members m ON m.team_id=h.team_id AND m.participant_id=h.participant_id WHERE h.team_id=${teamId} AND h.day=${day}::date ORDER BY m.position`;
 function result(day: string, rows: Record<string, unknown>[]): DailyHintsData {
   return { day, hints: rows.map(row => ({ participantId: String(row.participantId), hint: String(row.hint), revision: Number(row.revision) })) };
 }
 export async function readDailyHints(db: Database, teamId: string, now = new Date()): Promise<DailyHintsData> {
   const day = mauritiusDay(now);
-  const results = await batch(db, [lock(teamId), prune(day), hintsStatement(teamId, day)]);
+  const results = await batch(db, [lock(teamId), pruneDailyHintsStatement(day), hintsStatement(teamId, day)]);
   if (!results[0].rows.length) throw new WorkspaceError(403, 'Équipe inaccessible.');
   return result(day, results[2].rows);
 }
@@ -28,7 +28,7 @@ export async function saveDailyHint(db: Database, teamId: string, value: unknown
   const day = mauritiusDay(now);
   if (input.day !== day) throw new WorkspaceError(409, 'La journée a changé. Rechargez avant d’enregistrer votre indice.');
   const results = await batch(db, [
-    lock(teamId), prune(day),
+    lock(teamId), pruneDailyHintsStatement(day),
     sql`SELECT participant_id FROM team_members WHERE team_id=${teamId} AND participant_id=${input.participantId}`,
     // A nonzero expected revision must never create a missing/expired row.
     // A zero revision creates only; it cannot overwrite an existing daily hint.
