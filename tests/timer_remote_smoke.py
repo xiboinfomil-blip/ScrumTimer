@@ -27,6 +27,7 @@ PAIR_ID, OWNER, CONTROL = 'i' * 43, 'o' * 43, 'c' * 43
 REMOTE_URL = f'{BASE}/remote#{PAIR_ID}.{CONTROL}'
 MAX_COMMAND_MS = 2500
 COMMAND_ACTIONS = ('start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next',
+                   'scroll-up', 'scroll-down',
                    'participant-previous', 'participant-next', 'attendance-toggle',
                    'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue')
 
@@ -168,6 +169,9 @@ class MockAPIs:
         if not snapshot or snapshot['blocked'] or snapshot['version'] != command['version']:
             return False
         action = command['action']
+        if action in ('scroll-up', 'scroll-down'):
+            return (not snapshot.get('blackScreen') and snapshot['page'] != 'idle'
+                    and snapshot.get('scroll', {}).get('up' if action == 'scroll-up' else 'down', False))
         if action in ('list-previous', 'list-next'):
             index = command.get('targetIndex', -1)
             lists = snapshot.get('lists', [])
@@ -547,7 +551,7 @@ def main():
                 expect(mood_list.get_by_role('listitem').first).to_be_visible()
                 mood_paged = mood_list.get_by_text('Bob', exact=True).count() == 0
                 if mood_paged:
-                    phone.get_by_role('button', name='Page suivante · mood', exact=True).click()
+                    phone.get_by_role('button', name='Page suivante · Humeurs', exact=True).click()
                 bob_mood = mood_list.get_by_role('listitem').filter(has_text='Bob')
                 expect(bob_mood).to_be_visible()
                 mood_four = bob_mood.get_by_role('button', name='Humeur 4 pour Bob', exact=True)
@@ -1085,13 +1089,32 @@ def synchronized_smoke():
                 matching(host_presence.locator('li'), presence)
                 host_presence.get_by_role('button', name='Page suivante', exact=True).click()
                 matching(host_presence.locator('li'), presence)
-                phone.get_by_role('button', name='Page précédente · presence-present', exact=True).click()
+                phone.get_by_role('button', name='Page précédente · Présents', exact=True).click()
                 expect(host_presence).to_contain_text('Participant 01')
                 matching(host_presence.locator('li'), presence)
 
                 host.get_by_role('navigation', name='Navigation du point quotidien', exact=True).get_by_role('link', name='Humeurs', exact=True).click()
                 mood_list = phone.get_by_role('list', name='Humeurs de l’équipe', exact=True)
                 expect(mood_list).to_be_visible()
+                host.set_viewport_size({'width': 390, 'height': 568})
+                host.locator('#mood-page [data-view]').evaluate("(element) => { element.style.minHeight = '1600px'; }")
+                scroll_down = phone.get_by_role('button', name='Faire défiler l’écran principal vers le bas', exact=True)
+                scroll_up = phone.get_by_role('button', name='Faire défiler l’écran principal vers le haut', exact=True)
+                expect(scroll_down).to_be_enabled()
+                expect(scroll_up).to_be_disabled()
+                for position in (10, 200, 400):
+                    expect(scroll_down).to_be_enabled()
+                    scroll_down.click()
+                    host.wait_for_function("(position) => document.querySelector('#mood-page').scrollTop > position", arg=position)
+                expect(scroll_up).to_be_enabled()
+                for _ in range(3):
+                    expect(scroll_up).to_be_enabled()
+                    scroll_up.click()
+                host.wait_for_function("document.querySelector('#mood-page').scrollTop < 1")
+                expect(scroll_up).to_be_disabled()
+                assert [command['action'] for command in api.commands[-6:]] == ['scroll-down'] * 3 + ['scroll-up'] * 3
+                host.locator('#mood-page [data-view]').evaluate("(element) => { element.style.minHeight = ''; }")
+                host.set_viewport_size({'width': 1366, 'height': 768})
                 expect(host.locator('#meter-page-1-slide')).to_have_js_property('complete', True)
                 expect(host.locator('#meter-page-2-slide')).to_have_js_property('complete', True)
                 mood_section = host.locator('section[aria-labelledby="mood-team-title"]')
@@ -1102,7 +1125,7 @@ def synchronized_smoke():
                 host_names = mood_section.locator('li strong').all_text_contents()
                 for name in host_names:
                     expect(mood_list).to_contain_text(name.strip().split('Humeur')[0].strip())
-                phone.get_by_role('button', name='Page précédente · mood', exact=True).click()
+                phone.get_by_role('button', name='Page précédente · Humeurs', exact=True).click()
                 expect(mood_section.get_by_role('button', name='Page précédente', exact=True)).to_be_disabled()
                 host.get_by_role('button', name='Continuer vers le minuteur', exact=True).click()
                 expect(host.locator('#timer-page')).to_be_visible()
@@ -1118,8 +1141,8 @@ def synchronized_smoke():
                 lineup.get_by_role('button', name='Page suivante', exact=True).click()
                 matching(lineup.locator('.person-row'), order)
                 lineup.get_by_role('button', name='Revenir au passage', exact=True).click()
-                expect(phone.get_by_role('button', name='Page précédente · timer', exact=True)).to_be_enabled()
-                phone.get_by_role('button', name='Page précédente · timer', exact=True).click()
+                expect(phone.get_by_role('button', name='Page précédente · Tour de parole', exact=True)).to_be_enabled()
+                phone.get_by_role('button', name='Page précédente · Tour de parole', exact=True).click()
                 expect(order).to_contain_text('Participant 01')
                 expect(host.get_by_role('group', name='Contenu du point', exact=True)).to_have_count(0)
                 expect(host.locator('.daily-prompts')).to_be_visible()
@@ -1252,6 +1275,70 @@ def synchronized_smoke():
         browser.close()
 
 
+def sprint_screen_scroll():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        api = MockAPIs()
+        api.team['session'] = [person['id'] for person in api.team['roster']]
+        host_context = browser.new_context(viewport={'width': 390, 'height': 568}, reduced_motion='reduce', service_workers='block')
+        phone_context = browser.new_context(viewport={'width': 320, 'height': 568}, reduced_motion='reduce', service_workers='block')
+        host_guard = install_browser_bootstrap(host_context)
+        phone_guard = install_browser_bootstrap(phone_context, intro=False, fullscreen=False)
+        api.register(host_context)
+        api.register(phone_context)
+        options = team_options(member_count=3)
+        options['teams'][0].update(kind='sprint', sprintName='Sprint test')
+        host_context.route('**/api/teams', lambda route: route.fulfill(json=options))
+        def jira_tickets(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            assert route.request.method == 'GET' and query.get('action') == ['tickets'], route.request.url
+            route.fulfill(json={'name': 'Sprint test', 'tickets': []})
+        host_context.route('**/api/jira?*', jira_tickets)
+        host_context.add_init_script(f"""localStorage.setItem('standup.local-meter.v1.{TEAM_ID}',
+            JSON.stringify({{preference:'original', day:'{mauritius_day()}', meter:null, answers:{{}}, automatic:true}}))""")
+        try:
+            host, phone = host_context.new_page(), phone_context.new_page()
+            host.goto(BASE + '/timer')
+            expect(host.locator('#timer-page[data-page-scroll]')).to_be_visible()
+            open_phone(phone, REMOTE_URL)
+            phone.get_by_role('button', name='Démarrer / reprendre', exact=True).click()
+            expect(phone.get_by_role('button', name='Mettre en pause', exact=True)).to_be_enabled()
+            expect(host.locator('#start-button')).to_contain_text('Pause')
+            down = phone.get_by_role('button', name='Faire défiler l’écran principal vers le bas', exact=True)
+            up = phone.get_by_role('button', name='Faire défiler l’écran principal vers le haut', exact=True)
+            expect(down).to_be_enabled()
+            expect(up).to_be_disabled()
+            down.click()
+            host.wait_for_function("document.querySelector('#main-content').scrollTop > 10")
+            expect(up).to_be_enabled()
+            up.click()
+            host.wait_for_function("document.querySelector('#main-content').scrollTop < 1")
+            expect(up).to_be_disabled()
+            assert [item['action'] for item in api.commands] == ['start', 'scroll-down', 'scroll-up']
+            expect(host.locator('#start-button')).to_contain_text('Pause')
+            for width, height in ((320, 568), (390, 844), (568, 320)):
+                phone.set_viewport_size({'width': width, 'height': height})
+                failures = []
+                geometry(phone, f'sprint {width}x{height}', failures)
+                assert not failures, failures
+                for name in ('Redémarrer', 'Économiseur d’écran'):
+                    button = phone.get_by_role('button', name=name, exact=True)
+                    assert button.evaluate("""button => {
+                        const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE);
+                        const range = document.createRange();
+                        range.selectNodeContents(text);
+                        const label = range.getBoundingClientRect(), box = button.getBoundingClientRect();
+                        return label.left >= box.left && label.right <= box.right && label.top >= box.top && label.bottom <= box.bottom;
+                    }"""), (width, height, name)
+            host_guard.assert_no_unexpected_api()
+            phone_guard.assert_no_unexpected_api()
+            print('PASS phone scrolls the actual sprint timer page in both directions', flush=True)
+        finally:
+            phone_context.close()
+            host_context.close()
+            browser.close()
+
+
 def remote_reveal_smoke():
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -1293,6 +1380,7 @@ def remote_reveal_smoke():
 if __name__ == '__main__':
     if os.environ.get('TIMER_SYNC_ONLY') == '1':
         synchronized_smoke()
+        sprint_screen_scroll()
     else:
         remote_reveal_smoke()
         main()

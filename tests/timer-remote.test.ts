@@ -109,6 +109,25 @@ test('shared list pages validate bounds and allow only in-range versioned naviga
   }
 });
 
+test('screen scrolling accepts only available directions and respects remote safety gates', () => {
+  const shared = { ...snapshot, scroll: { up: false, down: true } };
+  assert.deepEqual(validateRemoteSnapshot(shared), shared);
+  for (const scroll of [null, {}, { up: true }, { up: 1, down: false }, { up: true, down: false, extra: true }]) {
+    rejectsStatus(() => validateRemoteSnapshot({ ...snapshot, scroll }), 400);
+  }
+  for (const action of ['scroll-up', 'scroll-down'] as const) {
+    const command = { action, version: snapshot.version };
+    assert.deepEqual(validateRemoteCommand({ ...command, requestId }), { ...command, requestId });
+    assert.equal(isCommandAllowed(shared, command), action === 'scroll-down');
+    assert.equal(isCommandAllowed({ ...shared, blocked: true }, command), false);
+    assert.equal(isCommandAllowed({ ...shared, blackScreen: true }, command), false);
+    assert.equal(isCommandAllowed({ ...shared, page: 'idle' }, command), false);
+    assert.equal(isCommandAllowed(shared, { ...command, version: 'stale' }), false);
+    assert.equal(isCommandAllowed(snapshot, command), false);
+    rejectsStatus(() => validateRemoteCommand({ ...command, requestId, targetIndex: 0 }), 400);
+  }
+});
+
 test('opaque capabilities only come from Authorization and require the 32-byte base64url shape', () => {
   const token = 'x'.repeat(43);
   assert.equal(isRemoteToken(token), true);
@@ -453,7 +472,7 @@ test('actual instance store: reusable links, owner leases, races, rotation, down
     assert.equal(calls[0].init.redirect, 'error');
     // Exercise the real shared adapter envelopes for every new command. These
     // are mocked Redis replies; Lua authorization is asserted separately below.
-    for (const action of ['restart', 'penalty', 'black-screen']) {
+    for (const action of ['restart', 'penalty', 'black-screen', 'scroll-up', 'scroll-down']) {
       const input = { ...command, action };
       reply = {accepted: true, serverNow: 1};
       assert.equal((await store.commandTimerRemote(b.id, b.control, input, phoneB)).accepted, true);
@@ -615,6 +634,10 @@ test('route/store security invariants: bounded JSON, no-store, selected-team cre
   // The shared Lua transport must enforce the same page-scoped action guard as the pure
   // instance transition BEFORE writing the pending slot (no live Redis required).
   const commandBranch = store.slice(store.indexOf("elseif op=='command' then"), store.indexOf("if op=='sync' or op=='command' or phoneChanged"));
+  assert.match(commandBranch, /input\.action=='scroll-up' or input\.action=='scroll-down'/);
+  assert.match(commandBranch, /s\.page=='idle' or s\.blackScreen==true or not has\(s\.scroll\)/);
+  assert.match(commandBranch, /input\.action=='scroll-up' and s\.scroll\.up~=true/);
+  assert.match(commandBranch, /input\.action=='scroll-down' and s\.scroll\.down~=true/);
   assert.match(commandBranch, /s\.blackScreen==true and input\.action~='black-screen'/);
   assert.match(commandBranch, /input\.action=='penalty' and \(s\.manualPenalty or 0\)>999950/);
   assert.match(commandBranch, /s\.version~=input\.version/);

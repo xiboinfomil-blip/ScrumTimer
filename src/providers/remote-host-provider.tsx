@@ -35,6 +35,27 @@ export function RemoteHostProvider({ children }: { children: ReactNode }) {
   const viewRef = useRef(view);
   const generation = useRef(0);
   const [lists, setLists] = useState<SynchronizedList[]>([]);
+  const [scroll, setScroll] = useState<{ page: RemoteSnapshot['page']; up: boolean; down: boolean } | null>(null);
+  useEffect(() => {
+    const page = view.snapshot.page;
+    const element = page === 'timer' ? document.getElementById('main-content')
+      : page === 'mood' ? document.getElementById('mood-page')
+        : page === 'participants' ? document.getElementById('participants-page') : null;
+    if (!element) { setScroll(null); return; }
+    const update = () => {
+      const overflow = getComputedStyle(element).overflowY;
+      const max = element.scrollHeight - element.clientHeight;
+      const next = (page !== 'timer' || element.querySelector('[data-page-scroll]')) && max > 1 && (overflow === 'auto' || overflow === 'scroll') && element.getClientRects().length
+        ? { page, up: element.scrollTop > 1, down: element.scrollTop < max - 1 } : null;
+      setScroll(current => current?.page === next?.page && current?.up === next?.up && current?.down === next?.down ? current : next);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    Array.from(element.children).forEach(child => observer.observe(child));
+    element.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => { observer.disconnect(); element.removeEventListener('scroll', update); };
+  }, [view.snapshot.page]);
   const registerList = useCallback((list: SynchronizedList) => {
     setLists(current => [...current.filter(candidate => candidate.key !== list.key), list]);
     return () => setLists(current => current.filter(candidate => candidate !== list));
@@ -61,13 +82,20 @@ export function RemoteHostProvider({ children }: { children: ReactNode }) {
   }, [publish]);
   const sharedLists = lists.filter(list => list.ids.every(id => view.participantIds?.includes(id))).sort((first, second) => first.key.localeCompare(second.key));
   const dispatch = useCallback((action: RemoteAction, targetIndex?: number) => {
-    if (action === 'list-previous' || action === 'list-next') {
+    if (action === 'scroll-up' || action === 'scroll-down') {
+      const page = viewRef.current.snapshot.page;
+      const element = page === 'timer' ? document.querySelector<HTMLElement>('#main-content:has([data-page-scroll])')
+        : page === 'mood' ? document.getElementById('mood-page')
+          : page === 'participants' ? document.getElementById('participants-page') : null;
+      element?.scrollBy({ top: (action === 'scroll-down' ? 1 : -1) * Math.max(120, element.clientHeight * .7), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      setScroll(current => current ? { ...current } : current);
+    } else if (action === 'list-previous' || action === 'list-next') {
       const list = sharedLists[targetIndex ?? -1];
       if (list) list.changePage(list.page + (action === 'list-next' ? 1 : -1));
       else viewRef.current.dispatch(action, targetIndex);
     } else viewRef.current.dispatch(action, targetIndex);
   }, [sharedLists]);
-  const remote = useTimerRemote(teamId, { ...view.snapshot, lists: sharedLists.length ? sharedLists.map(list => ({ key: list.key, indices: list.ids.map(id => view.participantIds!.indexOf(id)), page: list.page, pages: list.pages })) : view.snapshot.lists ?? [], blocked: view.snapshot.blocked || pairingOpen }, { dispatch });
+  const remote = useTimerRemote(teamId, { ...view.snapshot, ...(scroll?.page === view.snapshot.page ? { scroll: { up: scroll.up, down: scroll.down } } : {}), lists: sharedLists.length ? sharedLists.map(list => ({ key: list.key, indices: list.ids.map(id => view.participantIds!.indexOf(id)), page: list.page, pages: list.pages })) : view.snapshot.lists ?? [], blocked: view.snapshot.blocked || pairingOpen }, { dispatch });
   useEffect(() => { if (remote.phoneConnected) setPairingOpen(false); }, [remote.phoneConnected]);
   const openPairing = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);

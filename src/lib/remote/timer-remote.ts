@@ -26,6 +26,7 @@ export interface RemoteSnapshot {
   blackScreen?: boolean;
   manualPenalty?: number;
   lists?: { key: string; indices: number[]; page: number; pages: number }[];
+  scroll?: { up: boolean; down: boolean };
 }
 
 export interface RemoteParticipant {
@@ -46,7 +47,7 @@ export interface RemoteCommand {
 }
 
 export type RemoteAction = 'start' | 'pause' | 'previous' | 'next' | 'restart' | 'penalty' | 'black-screen'
-  | 'list-previous' | 'list-next'
+  | 'list-previous' | 'list-next' | 'scroll-up' | 'scroll-down'
   | 'participant-previous' | 'participant-next' | 'attendance-toggle' | 'participant-continue'
   | 'mood-1' | 'mood-2' | 'mood-3' | 'mood-4' | 'mood-postpone' | 'mood-continue';
 
@@ -124,7 +125,7 @@ function version(value: unknown): value is string {
 }
 
 export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
-  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'activityLocal', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists']);
+  const data = remoteObject(value, ['page', 'speaker', 'nextSpeaker', 'teamName', 'activeId', 'participants', 'participantPresent', 'participantMood', 'participantIndex', 'participantCount', 'canVote', 'canPostpone', 'canContinue', 'activityLocal', 'running', 'remaining', 'deadline', 'completed', 'total', 'version', 'blocked', 'blackScreen', 'manualPenalty', 'lists', 'scroll']);
   const participants = Array.isArray(data.participants) ? data.participants : null;
   const validParticipants = participants?.every(person => {
     if (!person || typeof person !== 'object' || Array.isArray(person)) return false;
@@ -149,6 +150,10 @@ export function validateRemoteSnapshot(value: unknown): RemoteSnapshot {
         || !Number.isInteger(list.page) || (list.page as number) < 0 || (list.page as number) >= (list.pages as number)) throw new RemoteError(400);
       keys.add(list.key);
     }
+  }
+  if (data.scroll !== undefined) {
+    const scroll = remoteObject(data.scroll, ['up', 'down']);
+    if (typeof scroll.up !== 'boolean' || typeof scroll.down !== 'boolean') throw new RemoteError(400);
   }
   if ((data.activityLocal !== undefined && typeof data.activityLocal !== 'boolean') || (data.blackScreen !== undefined && typeof data.blackScreen !== 'boolean') || (data.manualPenalty !== undefined && (!finite(data.manualPenalty) || !Number.isInteger(data.manualPenalty) || data.manualPenalty < 0 || data.manualPenalty > 1_000_000))) throw new RemoteError(400);
   if (!['participants', 'mood', 'timer', 'idle'].includes(data.page as string)
@@ -189,7 +194,7 @@ export function validateRemoteRequestId(value: unknown): string {
 export function validateRemoteCommand(value: unknown): RemoteCommandPayload {
   const data = remoteObject(value, ['requestId', 'action', 'targetIndex', 'version']);
   const requestId = validateRemoteRequestId(data.requestId);
-  if (!version(data.version) || !['start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next', 'participant-previous', 'participant-next', 'attendance-toggle', 'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue'].includes(data.action as string)) throw new RemoteError(400);
+  if (!version(data.version) || !['start', 'pause', 'previous', 'next', 'restart', 'penalty', 'black-screen', 'list-previous', 'list-next', 'scroll-up', 'scroll-down', 'participant-previous', 'participant-next', 'attendance-toggle', 'participant-continue', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'mood-postpone', 'mood-continue'].includes(data.action as string)) throw new RemoteError(400);
   const targetsPerson = data.action === 'attendance-toggle' || /^mood-[1-4]$/.test(data.action as string) || data.action === 'mood-postpone' || data.action === 'list-previous' || data.action === 'list-next';
   if (targetsPerson ? !Number.isInteger(data.targetIndex) || (data.targetIndex as number) < 0 || (data.targetIndex as number) > 99 : data.targetIndex !== undefined) throw new RemoteError(400);
   return { requestId, action: data.action as RemoteCommand['action'], version: data.version,
@@ -233,6 +238,9 @@ function validTargetIndex(snapshot: RemoteSnapshot, targetIndex: number | undefi
 
 export function isCommandAllowed(snapshot: RemoteSnapshot | null, command: Pick<RemoteCommand, 'action' | 'targetIndex' | 'version'>): boolean {
   if (!snapshot || snapshot.blocked || snapshot.version !== command.version) return false;
+  if (command.action === 'scroll-up' || command.action === 'scroll-down') {
+    return !snapshot.blackScreen && snapshot.page !== 'idle' && Boolean(snapshot.scroll?.[command.action === 'scroll-up' ? 'up' : 'down']);
+  }
   if (command.action === 'list-previous' || command.action === 'list-next') {
     if (snapshot.blackScreen || snapshot.page === 'idle' || !Number.isInteger(command.targetIndex)) return false;
     const list = snapshot.lists?.[command.targetIndex!];

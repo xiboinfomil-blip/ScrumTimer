@@ -98,7 +98,10 @@ elseif op=='command' then
   if not phoneConnected() or not has(input.phoneHash) or input.phoneHash~=e.phoneHash then return cjson.encode({error=409}) end
   local s=e.snapshot
   if status()~='online' or not has(s) or s.blocked or s.version~=input.version then return cjson.encode({error=409}) end
-  if input.action=='list-previous' or input.action=='list-next' then
+  if input.action=='scroll-up' or input.action=='scroll-down' then
+    if s.page=='idle' or s.blackScreen==true or not has(s.scroll) then return cjson.encode({error=409}) end
+    if (input.action=='scroll-up' and s.scroll.up~=true) or (input.action=='scroll-down' and s.scroll.down~=true) then return cjson.encode({error=409}) end
+  elseif input.action=='list-previous' or input.action=='list-next' then
     local list=s.lists and s.lists[input.targetIndex+1]
     if s.page=='idle' or s.blackScreen==true or not list then return cjson.encode({error=409}) end
     if (input.action=='list-previous' and list.page<=0) or (input.action=='list-next' and list.page+1>=list.pages) then return cjson.encode({error=409}) end
