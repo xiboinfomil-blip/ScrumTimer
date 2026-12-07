@@ -15,8 +15,7 @@ import { shuffle } from '@/lib/team/shuffle';
 import { useViewMotion } from '@/hooks/motion/use-view-motion';
 import { toggleAttendance as toggleTeamAttendance } from '@/lib/team/attendance';
 import { useRemotePage } from '@/providers/remote-host-provider';
-import { ActivitySelect } from './activity-select';
-import { readLocalMeter } from '@/hooks/meeting/use-local-meter';
+import { prepareRandomActivity, readLocalMeter } from '@/hooks/meeting/use-local-meter';
 import { localMeters } from '@/lib/mood/local-meters';
 import { useNotify } from '@/providers/notification-provider';
 
@@ -24,7 +23,7 @@ export function ParticipantsPage() {
   const { state, activeTeamId, todayRound, updateTeam, participantOrder, setParticipantOrder } = useTeam();
   const router = useRouter();
   const notify = useNotify();
-  const [reveal, setReveal] = useState<{ teamId: string; people: RevealPerson[]; order: string[]; activity?: { people: RevealPerson[]; order: string[]; snapshot: string } } | null>(null);
+  const [reveal, setReveal] = useState<{ teamId: string; people: RevealPerson[]; order: string[]; snapshot: string; activity?: { people: RevealPerson[]; order: string[] } } | null>(null);
   const [attendanceView, setAttendanceView] = useState(true);
   const panels = useViewMotion(attendanceView);
   const [query, setQuery] = useState('');
@@ -48,9 +47,13 @@ export function ParticipantsPage() {
   }
   function continueToMood() {
     if (reveal || !present.length || !activeTeamId) return;
+    const current = readLocalMeter(activeTeamId).data;
+    const preserve = Boolean(state.session.length || (!current.meter && state.roster.some(person => person.mood !== null)));
+    const activity = prepareRandomActivity(activeTeamId, preserve);
+    if (activity.unavailable) notify('Activité enregistrée en mémoire seulement : le stockage de ce navigateur est indisponible.', 'warning');
     const ids = present.map(person => person.id);
     const previous = participantOrder.length === ids.length && ids.every(id => participantOrder.includes(id)) ? participantOrder : ids;
-    setReveal({ teamId: activeTeamId, people: previous.map(id => ({ id, name: present.find(person => person.id === id)!.name, postponed: false })), order: shuffle(previous, true) });
+    setReveal({ teamId: activeTeamId, people: previous.map(id => ({ id, name: present.find(person => person.id === id)!.name, postponed: false })), order: shuffle(previous, true), snapshot: JSON.stringify(activity.data) });
   }
   useRemotePage({
     page: 'participants', speaker: remotePerson?.name ?? '', nextSpeaker: remotePeople[remoteIndex + 1]?.name ?? '',
@@ -77,7 +80,7 @@ export function ParticipantsPage() {
     <section className="participants-panel flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-line bg-white" aria-label="Les participants">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2 max-[650px]:px-3">
         <div className="min-w-0"><h2 className="text-sm font-bold text-ink">Présences du jour</h2><p className="mt-1 text-xs text-muted max-[650px]:hidden [@media(max-height:650px)]:hidden">Une absence aujourd’hui ne retire personne de l’équipe.</p></div>
-        <ActivitySelect key={activeTeamId} />
+        <p className="text-right text-xs text-muted">Activité tirée au hasard</p>
       </div>
       {state.roster.length > 0 && <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1 max-[650px]:px-3">
         <ParticipantIcon name="people" className="size-4 shrink-0 text-muted" />
@@ -98,20 +101,20 @@ export function ParticipantsPage() {
         notify('L’équipe ou les présences ont changé. Recommencez la préparation.', 'warning');
         return;
       }
+      if (reveal.snapshot !== JSON.stringify(readLocalMeter(reveal.teamId).data)) {
+        setReveal(null);
+        notify('L’activité ou ses réponses ont changé. Recommencez la préparation.', 'warning');
+        return;
+      }
       if (!reveal.activity && !skipped) {
         const data = readLocalMeter(reveal.teamId).data;
         const selected = data.meter ?? (data.preference === 'original' ? 'barometer-original' : 'barometer-day');
         const people: RevealPerson[] = [
-          { id: 'barometer-day', name: 'Baromètre du jour', symbol: '🎯', postponed: false },
+          ...(selected === 'barometer-day' ? [{ id: 'barometer-day', name: 'Baromètre du jour', symbol: '🎯', postponed: false }] : []),
           { id: 'barometer-original', name: 'Baromètre original demandé', symbol: '🎯', postponed: false },
           ...localMeters.map(meter => ({ id: meter.id, name: meter.title, symbol: meter.choices[0].split(' ')[0], postponed: false })),
         ];
-        setReveal({ ...reveal, activity: { people, order: [selected, ...shuffle(people.map(person => person.id).filter(id => id !== selected), true)], snapshot: JSON.stringify(data) } });
-        return;
-      }
-      if (reveal.activity && reveal.activity.snapshot !== JSON.stringify(readLocalMeter(reveal.teamId).data)) {
-        setReveal(null);
-        notify('L’activité ou ses réponses ont changé. Recommencez la préparation.', 'warning');
+        setReveal({ ...reveal, activity: { people, order: [selected, ...shuffle(people.map(person => person.id).filter(id => id !== selected), true)] } });
         return;
       }
       setReveal(null);

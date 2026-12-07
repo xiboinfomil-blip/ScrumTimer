@@ -17,7 +17,7 @@ export const localMeters = [
 export type LocalMeterId = typeof localMeters[number]['id'];
 export type LocalMeterPreference = 'none' | 'original' | 'random' | LocalMeterId;
 export type LocalAnswer = { choice: number; text: string; notes?: string[] };
-export type LocalMeterData = { preference: LocalMeterPreference; day: string; meter: LocalMeterId | null; answers: Record<string, LocalAnswer> };
+export type LocalMeterData = { preference: LocalMeterPreference; day: string; meter: LocalMeterId | null; answers: Record<string, LocalAnswer>; automatic?: true };
 
 export function isPreference(value: unknown): value is LocalMeterPreference {
   return value === 'none' || value === 'original' || value === 'random' || localMeters.some(meter => meter.id === value);
@@ -33,6 +33,13 @@ export function chooseLocalMeter(preference: LocalMeterPreference, teamId: strin
   let hash = 2166136261;
   for (const char of `${teamId}:${day}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return localMeters[(hash >>> 0) % localMeters.length].id;
+}
+
+export function drawActivity(data: LocalMeterData, preserve: boolean, random = Math.random): LocalMeterData {
+  if (data.automatic || preserve || Object.keys(data.answers).length) return data;
+  const choices = [...localMeters.map(meter => meter.id), 'original' as const];
+  const selected = choices[Math.floor(random() * choices.length)];
+  return { ...data, preference: selected === 'original' ? 'original' : 'random', meter: selected === 'original' ? null : selected, answers: {}, automatic: true };
 }
 
 export function describeLocalAnswer(meter: { id: string; choices: readonly string[] }, answer: LocalAnswer): string {
@@ -61,5 +68,7 @@ export function normalizeLocalMeters(value: unknown, teamId: string, day = local
       }
     }
   }
-  return { preference, day, meter, answers };
+  const automatic = saved.automatic === true && saved.day === day
+    && ((preference === 'original' && saved.meter === null) || (preference === 'random' && savedMeter));
+  return { preference, day, meter, answers, ...(automatic ? { automatic: true } : {}) };
 }

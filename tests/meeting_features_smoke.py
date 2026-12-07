@@ -63,7 +63,7 @@ class MockMeeting:
             elif path == '/api/team' and method in ('GET', 'PUT'):
                 if method == 'PUT':
                     assert body['revision'] == self.revision
-                    self.team = deepcopy(body['team'])
+                    self.team = {**deepcopy(body['team']), 'session': [], 'currentMoodSlide': None}
                     self.revision += 1
                 payload = {'team': deepcopy(self.team), 'revision': self.revision} if method == 'GET' else {'revision': self.revision}
             elif path == '/api/history' and method in ('GET', 'POST'):
@@ -139,6 +139,7 @@ class MockMeeting:
                                       reduced_motion='reduce', service_workers='block',
                                       has_touch=fullscreen == 'unsupported')
         self.bootstraps.append(install_browser_bootstrap(context, fullscreen=fullscreen != 'unsupported'))
+        context.add_init_script('Math.random = () => 0.999;')
         if fullscreen == 'unsupported':
             context.add_init_script("Object.defineProperty(Element.prototype, 'requestFullscreen', {value: undefined, configurable: true, writable: true})")
         self.contexts.append(context)

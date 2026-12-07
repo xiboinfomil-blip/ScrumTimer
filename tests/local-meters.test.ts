@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseLocalMeter, describeLocalAnswer, localDay, localMeters, normalizeLocalMeters } from '../src/lib/mood/local-meters.ts';
+import { chooseLocalMeter, describeLocalAnswer, drawActivity, localDay, localMeters, normalizeLocalMeters } from '../src/lib/mood/local-meters.ts';
 import { canStartSession, hasValidSession, normalizeTeam } from '../src/lib/team/team-storage.ts';
 import { validateTeamInput } from '../src/lib/team/team-validation.ts';
 import { activityContext, checkpointContext, checkpointDay, parseCheckpoint, type TimerCheckpoint } from '../src/lib/timer/timer-checkpoint.ts';
@@ -58,6 +58,24 @@ test('a drawn activity and its answers survive reload but not the next day', () 
   assert.equal(normalizeLocalMeters({ ...saved, meter: 'unknown' }, 'team-a', '2026-12-03').meter, chooseLocalMeter('random', 'team-a', '2026-12-03'));
 });
 
+test('automatic draws include the original meter, persist for the day, and preserve existing work', () => {
+  const day = '2026-12-03';
+  const empty = normalizeLocalMeters(null, 'team', day);
+  const local = drawActivity(empty, false, () => 0);
+  assert.equal(local.meter, localMeters[0].id);
+  assert.equal(local.automatic, true);
+  assert.equal(JSON.stringify(normalizeLocalMeters(local, 'team', day)), JSON.stringify(local));
+  const original = drawActivity(empty, false, () => 0.999);
+  assert.equal(original.preference, 'original');
+  assert.equal(original.meter, null);
+  assert.equal(normalizeLocalMeters(original, 'team', day).automatic, true);
+  assert.equal(normalizeLocalMeters(original, 'team', '2026-12-04').automatic, undefined);
+  assert.equal(drawActivity(original, false, () => 0), original);
+  assert.equal(drawActivity(empty, true, () => 0), empty);
+  const answered = normalizeLocalMeters({ preference: 'traffic', day, meter: 'traffic', answers: { a: { choice: 1, text: '' } } }, 'team', day);
+  assert.equal(drawActivity(answered, false, () => 0), answered);
+});
+
 test('activity answers gate the complete present lineup without changing stored moods', () => {
   const team = normalizeTeam({ roster: [
     { id: 'a', name: 'Alice', mood: 3 },
@@ -69,8 +87,10 @@ test('activity answers gate the complete present lineup without changing stored 
   } };
   const incomplete = normalizeLocalMeters(saved, 'team', saved.day);
   assert.equal(canStartSession(team, incomplete), false);
+  assert.equal(canStartSession({ ...team, postponed: ['b'] }, incomplete), false);
   const activity = normalizeLocalMeters({ ...saved, answers: { ...saved.answers, b: { choice: 0, text: '' } } }, 'team', saved.day);
   assert.equal(canStartSession(team, activity), true);
+  assert.equal(canStartSession({ ...team, postponed: ['a', 'b'] }, activity), false);
   assert.equal(hasValidSession(team, activity), true);
   assert.deepEqual(team.session, ['a', 'b']);
   assert.equal(validateTeamInput(team).roster[0].mood, 3);
@@ -86,4 +106,15 @@ test('activity answers gate the complete present lineup without changing stored 
   const round = completedRound('round', people);
   assert.deepEqual(round.people.map(person => person.mood), [null, null]);
   assert.deepEqual(round.people.map(person => person.meterTitle), [null, null]);
+});
+
+test('a new original-meter session requires every present answer, including postponed people', () => {
+  const activity = normalizeLocalMeters({ preference: 'original' }, 'team', '2026-12-03');
+  const team = normalizeTeam({ roster: [{ id: 'a', name: 'Alice', mood: 2 }, { id: 'b', name: 'Bob' }], postponed: ['b'] });
+  assert.equal(canStartSession(team, activity), false);
+  assert.equal(canStartSession(team, null), true);
+  const answered = { ...team, roster: team.roster.map(person => person.id === 'b' ? { ...person, mood: 3 as const } : person) };
+  assert.equal(canStartSession(answered, activity), true);
+  assert.equal(canStartSession({ ...answered, postponed: ['a', 'b'] }, activity), false);
+  assert.equal(canStartSession({ ...team, roster: team.roster.map(person => person.id === 'b' ? { ...person, present: false } : person) }, activity), true);
 });

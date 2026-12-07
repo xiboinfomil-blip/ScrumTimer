@@ -27,8 +27,8 @@ def run_case(browser, case, width=1366, height=768):
     bootstrap = install_browser_bootstrap(context)
     try:
         day = (datetime.now(timezone.utc) + timedelta(hours=4)).date().isoformat()
-        team = {'roster': [{'id': 'alice', 'name': 'Alice', 'present': True, 'mood': None, 'moodUpdatedAt': None}], 'session': [], 'duration': 120, 'warning': 30, 'sound': False, 'usedMoodMeters': [], 'currentMoodSlide': None}
-        db = {'revision': 1, 'meter': None}
+        team = {'roster': [{'id': 'alice', 'name': 'Alice', 'present': True, 'mood': 2, 'moodUpdatedAt': None}], 'session': [], 'duration': 120, 'warning': 30, 'sound': False, 'usedMoodMeters': [], 'currentMoodSlide': None}
+        db = {'revision': 1, 'meter': {'meterId': DECK_ID, 'title': TITLE}}
         metadata, images, held, held_second, errors = [], [], [], [], []
 
         def api(route):

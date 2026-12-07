@@ -144,14 +144,14 @@ def meter_locked(page, db, team_id, meter, day):
     expect(select).to_be_disabled()
     expect(select.locator('option:checked')).to_contain_text(meter['title'])
     expect(page.locator('#random-meter-button')).to_be_disabled()
-    expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé après le premier vote')
+    expect(page.locator('#daily-meter-note')).to_contain_text(re.compile('Baromètre original sélectionné|Verrouillé après le premier vote'))
     assert db.day == day and db.daily[(team_id, day)] == meter
 
 
-def meter_editable(page, db, team_id, day):
-    expect(page.locator('#meter-catalogue-select')).to_be_enabled()
-    expect(page.get_by_role('button', name='Afficher un autre baromètre au hasard', exact=True)).to_be_enabled()
-    expect(page.locator('#daily-meter-note')).to_contain_text('Modifiable avant le premier vote.')
+def meter_automatic(page, db, team_id, day):
+    expect(page.locator('#meter-catalogue-select')).to_be_disabled()
+    expect(page.get_by_role('button', name='Afficher un autre baromètre au hasard', exact=True)).to_be_disabled()
+    expect(page.locator('#daily-meter-note')).to_contain_text('Baromètre original sélectionné')
     assert db.day == day and (team_id, day) in db.daily
 
 
@@ -199,6 +199,7 @@ with sync_playwright() as p:
     for width, height in SIZES:
         context = browser.new_context(viewport={'width': width, 'height': height}, reduced_motion='reduce', service_workers='block')
         bootstrap = install_browser_bootstrap(context)
+        context.add_init_script('Math.random = () => 0.999;')
         context.add_init_script(NO_STORAGE)
         db = WorkspaceMock()
         context.route('**/api/**', db.api)
@@ -221,22 +222,15 @@ with sync_playwright() as p:
         expect(nav.get_by_role('link', name='Humeurs', exact=True)).to_be_visible()
         expect(nav.get_by_role('button', name=re.compile('^Minuteur —'))).to_be_disabled()
         page.get_by_role('link', name='Humeurs', exact=True).click()
-        expect(page.locator('#meter-catalogue-select')).to_have_value('0')
+        expect(page.locator('#meter-catalogue-select')).to_have_value('-2')
         first_meter = deepcopy(db.daily[(DEFAULT_ID, db.day)])
-        assert first_meter == {'meterId': NEW_ID, 'title': 'New meter'}
-        meter_editable(page, db, DEFAULT_ID, db.day)
-        # Manual and load-time choices use PATCH without another initialization
-        # POST or historical round; refresh randomizes only before votes.
-        page.locator('#meter-catalogue-select').select_option('-2')
-        meter_editable(page, db, DEFAULT_ID, db.day)
-        assert db.daily[(DEFAULT_ID, db.day)] == {'meterId': 'original', 'title': 'Baromètre original'}
+        assert first_meter == {'meterId': 'original', 'title': 'Baromètre original'}
+        meter_automatic(page, db, DEFAULT_ID, db.day)
         page.reload()
-        expect(page.locator('#meter-catalogue-select')).to_have_value('0')
-        meter_editable(page, db, DEFAULT_ID, db.day)
-        page.locator('#meter-catalogue-select').select_option('0')
-        meter_editable(page, db, DEFAULT_ID, db.day)
+        expect(page.locator('#meter-catalogue-select')).to_have_value('-2')
+        meter_automatic(page, db, DEFAULT_ID, db.day)
         assert db.daily[(DEFAULT_ID, db.day)] == first_meter
-        assert len(db.daily_patches) == 2
+        assert not db.daily_patches
         people_panel(page, width)
         page.get_by_role('button', name='Humeur 2 pour Alice <safe>', exact=True).click()
         saved(page)
@@ -287,7 +281,7 @@ with sync_playwright() as p:
         assert read_history(page, db, CREATED_ID) == []
 
         page.get_by_role('link', name='Humeurs', exact=True).click()
-        meter_editable(page, db, CREATED_ID, db.day)
+        meter_automatic(page, db, CREATED_ID, db.day)
         second_meter = deepcopy(db.daily[(CREATED_ID, db.day)])
         people_panel(page, width)
         page.get_by_role('button', name='Humeur 2 pour Bob <safe>', exact=True).click()
@@ -342,7 +336,7 @@ with sync_playwright() as p:
         for person in db.teams[CREATED_ID]['team']['roster']:
             person.update(mood=None, moodUpdatedAt=None, moodSlide=None)
         page.reload()
-        meter_editable(page, db, CREATED_ID, db.day)
+        meter_automatic(page, db, CREATED_ID, db.day)
         assert read_history(page, db, CREATED_ID) == bob_round
         expect(page.get_by_role('region', name='Point quotidien du jour', exact=True)).to_have_count(0)
         today_meter = deepcopy(db.daily[(CREATED_ID, db.day)])
@@ -350,7 +344,7 @@ with sync_playwright() as p:
         page.get_by_role('button', name='Humeur 2 pour Bob <safe>', exact=True).click()
         saved(page)
         meter_locked(page, db, CREATED_ID, today_meter, db.day)
-        assert today_meter['meterId'] != second_meter['meterId']
+        assert today_meter['meterId'] == 'original'
         assert db.daily[(CREATED_ID, yesterday)] == second_meter
         assert db.daily[(DEFAULT_ID, yesterday)] == first_meter
         assert len(db.daily_posts) == posts_before_reload + 1
@@ -361,8 +355,7 @@ with sync_playwright() as p:
                                  ('/api/daily-meter', 'POST')]:
                 assert (path, method, team_id) in db.requests, (width, path, method, team_id)
         assert ('/api/history', 'POST', CREATED_ID) in db.requests
-        assert ('/api/daily-meter', 'PATCH', DEFAULT_ID) in db.requests
-        assert len(db.daily_patches) == 2
+        assert not db.daily_patches
         assert not errors, (width, errors)
         bootstrap.assert_no_unexpected_api()
         context.close()

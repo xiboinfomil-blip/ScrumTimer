@@ -13,6 +13,8 @@ import { useLocalMeter } from '@/hooks/meeting/use-local-meter';
 import { localMeters } from '@/lib/mood/local-meters';
 import { field, localMeterTone } from '@/components/ui/styles';
 import { useNotify } from '@/providers/notification-provider';
+import { canStartSession } from '@/lib/team/team-storage';
+import { toggleAttendance } from '@/lib/team/attendance';
 
 const moodChoices: { value: Mood; description: string; tone: string }[] = [
   { value: 1, description: 'Mauvaise humeur, énergie élevée. Cliquer de nouveau annule le choix.', tone: 'border-red-600 bg-white text-red-900 hover:bg-red-50 aria-pressed:border-red-800 aria-pressed:bg-red-700 aria-pressed:text-white' },
@@ -43,11 +45,17 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
   const remotePerson = displayed[remoteIndex] ?? null;
   const answered = (id: string, mood: Mood | null) => meter ? Boolean(activity.data?.answers[id]) : mood !== null;
   const checked = present.filter(person => answered(person.id, person.mood)).length;
-  const canStart = Boolean(activity.data && present.length && present.every(person => answered(person.id, person.mood)));
+  const canStart = Boolean(activity.data && canStartSession(state, activity.data));
   function start() {
     if (resuming) { router.push(`/timer?team=${activeTeamId}`); return; }
+    if (state.session.length) { router.push(`/timer?team=${activeTeamId}`); return; }
     if (!ready || !canStart) return;
-    if (updateTeam(current => ({ ...current, postponed: [], session: present.map(person => person.id) }))) router.push('/timer');
+    if (updateTeam(current => ({ ...current, session: present.map(person => person.id) }))) router.push('/timer');
+  }
+  function postpone(personId: string) {
+    if (resuming || state.session.length || !displayed.some(person => person.id === personId)) return;
+    updateTeam(current => ({ ...current, session: [], postponed: current.postponed?.includes(personId)
+      ? current.postponed.filter(id => id !== personId) : [...(current.postponed ?? []), personId] }));
   }
   function chooseMood(personId: string, value: Mood) {
     const person = displayed.find(candidate => candidate.id === personId);
@@ -55,7 +63,7 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
     if (resuming) { rejoinLateParticipant(person.id, value); return; }
     const removing = person.mood === value;
     const timestamp = new Date().toISOString();
-    updateTeam(current => ({ ...current, session: [], postponed: current.postponed?.filter(id => id !== person.id), usedMoodMeters: removing ? current.usedMoodMeters ?? [] : [...new Set([...(current.usedMoodMeters ?? []), ...(current.currentMoodSlide?.meterId ? [current.currentMoodSlide.meterId] : [])])], roster: current.roster.map(p => p.id === person.id ? { ...p, mood: removing ? null : value, moodUpdatedAt: removing ? null : timestamp, moodSlide: removing ? null : current.currentMoodSlide ?? null } : p) }));
+    updateTeam(current => ({ ...current, session: [], usedMoodMeters: removing ? current.usedMoodMeters ?? [] : [...new Set([...(current.usedMoodMeters ?? []), ...(current.currentMoodSlide?.meterId ? [current.currentMoodSlide.meterId] : [])])], roster: current.roster.map(p => p.id === person.id ? { ...p, mood: removing ? null : value, moodUpdatedAt: removing ? null : timestamp, moodSlide: removing ? null : current.currentMoodSlide ?? null } : p) }));
   }
   useRemotePage({
     page: 'mood', speaker: remotePerson?.name ?? '', nextSpeaker: displayed[remoteIndex + 1]?.name ?? '', teamName: '',
@@ -64,7 +72,7 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
       postponed: Boolean(state.postponed?.includes(person.id)), active: index === remoteIndex,
     })), participantPresent: remotePerson?.present ?? false, participantMood: meter ? null : remotePerson?.mood ?? null,
     participantIndex: remotePerson ? remoteIndex : 0, participantCount: displayed.length,
-    canVote: ready && !meter, canPostpone: false, canContinue: ready && (resuming || canStart), activityLocal: Boolean(meter),
+    canVote: ready && !meter, canPostpone: ready && !resuming && !state.session.length, canContinue: ready && (resuming || Boolean(state.session.length) || canStart), activityLocal: Boolean(meter),
     running: false, remaining: 0, deadline: 0, completed: 0, total: displayed.length,
     blocked: false,
   }, (action, targetIndex) => {
@@ -73,7 +81,8 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
     else if (action.startsWith('mood-') && action !== 'mood-continue' && targetIndex !== undefined && displayed[targetIndex]) {
       const person = displayed[targetIndex];
       setRemoteId(person.id);
-      if (action !== 'mood-postpone') chooseMood(person.id, Number(action.slice(5)) as Mood);
+      if (action === 'mood-postpone') postpone(person.id);
+      else chooseMood(person.id, Number(action.slice(5)) as Mood);
     }
     else if (action === 'mood-continue') start();
   }, displayed.map(person => person.id));
@@ -89,13 +98,14 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
           <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold tabular-nums ${checked === present.length ? 'bg-success-soft text-success' : 'bg-blue-50 text-brand'}`} aria-live="polite" aria-label={`${checked} réponses sur ${present.length} personnes présentes`}><MoodIcon name={checked === present.length ? 'check' : 'clock'} className="size-3.5" />{checked} / {present.length}</span>
         </div>
         {resuming && <p className="mt-1 text-xs leading-relaxed text-muted">Tour conservé · Personnes reportées uniquement.</p>}
+        {!resuming && state.session.length > 0 && <p className="mt-1 text-xs leading-relaxed text-muted">Tour en cours : gérez les reports sur le minuteur pour conserver la progression.</p>}
         {meter && <p className="mt-1 text-xs text-muted">{meter.title} · chaque personne présente choisit une réponse.</p>}
         {meter && activity.unavailable && <p role="alert" className="mt-1 text-xs text-danger">Stockage indisponible : réponses en mémoire seulement.</p>}
         <div className="mt-2 grid h-1 grid-flow-col gap-1 overflow-hidden rounded-full" aria-hidden="true">{present.map(person => <span key={person.id} className={`rounded-full ${answered(person.id, person.mood) ? 'bg-success' : 'bg-slate-100'}`} />)}</div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 [&_.checkin-list]:gap-2 [&_.checkin-list]:py-0 [&_.paginated-list]:@container max-[650px]:px-2">
       <PaginatedList syncKey="mood" activeId={remotePerson?.id} className="checkin-list" items={displayed} renderItem={person => (
-        <li key={person.id} className={`checkin-person flex shrink-0 flex-wrap content-center items-center gap-x-1 gap-y-1 rounded-md border-b px-2 motion-safe:animate-enter ${meter ? meter.id === 'rose' ? 'h-72 @min-[400px]:h-60' : 'h-64 @min-[400px]:h-48' : 'h-25 @max-[380px]:h-36'} ${answered(person.id, person.mood) ? 'border-success/20 bg-success-soft/30' : 'border-line bg-white hover:bg-slate-50'}`}>
+        <li key={person.id} className={`checkin-person flex shrink-0 flex-wrap content-center items-center gap-x-1 gap-y-1 rounded-md border-b px-2 motion-safe:animate-enter ${meter ? meter.id === 'rose' ? 'h-80 @min-[400px]:h-72' : 'h-80 @min-[400px]:h-64' : 'h-36'} ${answered(person.id, person.mood) ? 'border-success/20 bg-success-soft/30' : 'border-line bg-white hover:bg-slate-50'}`}>
           <strong className="flex min-w-0 basis-full items-center gap-2 text-sm font-semibold" title={person.name}><span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${answered(person.id, person.mood) ? 'bg-success-soft text-success' : 'bg-blue-50 text-brand'}`}>{answered(person.id, person.mood) ? <MoodIcon name="check" className="size-3.5" /> : Array.from(person.name)[0]?.toLocaleUpperCase('fr-FR')}</span><span className="min-w-0 flex-1 truncate">{person.name}</span>
             <span className="shrink-0 text-[10px] font-medium text-muted">{answered(person.id, person.mood) ? meter ? 'Réponse enregistrée' : `Humeur ${person.mood}` : 'À vous'}</span></strong>
           {!meter && <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Humeur de ${person.name} : choisissez de 1 à 4`}>
@@ -126,12 +136,16 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
               return { ...current, answers: { ...current.answers, [person.id]: { ...answer, text, notes } } };
             });
           }} />}
+          {!resuming && <div className="flex min-w-0 basis-full flex-wrap gap-1">
+            <Button type="button" variant="ghost" disabled={Boolean(state.session.length)} aria-pressed={Boolean(state.postponed?.includes(person.id))} aria-label={`${state.postponed?.includes(person.id) ? 'Annuler le report du passage de' : 'Reporter le passage de'} ${person.name}`} onClick={() => postpone(person.id)} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-brand hover:bg-blue-50 disabled:opacity-50">{state.postponed?.includes(person.id) ? 'Annuler le report' : 'Reporter le passage'}</Button>
+            <Button type="button" variant="ghost" aria-label={`Marquer ${person.name} absent`} onClick={() => updateTeam(current => toggleAttendance(current, person.id))} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-slate-100">Absent</Button>
+          </div>}
         </li>
       )} />
       </div>
       <div className="shrink-0 border-t border-line bg-slate-50/50 p-3">
-        <p className={`mb-2 text-xs leading-snug ${canStart && ready ? 'text-success' : 'text-muted'}`} role="status">{!ready ? 'Le baromètre du jour doit être disponible avant de continuer.' : canStart ? <><MoodIcon name="check" className="inline-block size-3.5" /> Le tour peut commencer.</> : 'Chaque personne présente doit répondre avant de continuer.'}</p>
-        <Button type="button" className="group inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-muted" disabled={!ready || !(resuming || canStart)} onClick={start} variant="ghost">{resuming ? 'Reprendre le tour en cours' : 'Continuer vers le minuteur'} <MoodIcon name="arrow" className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" /></Button>
+        <p className={`mb-2 text-xs leading-snug ${canStart && ready ? 'text-success' : 'text-muted'}`} role="status">{!ready ? 'Le baromètre du jour doit être disponible avant de continuer.' : canStart ? <><MoodIcon name="check" className="inline-block size-3.5" /> Le tour peut commencer.</> : checked < present.length ? 'Chaque personne présente doit répondre. Si une personne est absente, marquez-la absente.' : 'Au moins une personne doit avoir un passage non reporté.'}</p>
+        <Button type="button" className="group inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-muted" disabled={!ready || !(resuming || state.session.length || canStart)} onClick={start} variant="ghost">{resuming || state.session.length ? 'Reprendre le tour en cours' : 'Continuer vers le minuteur'} <MoodIcon name="arrow" className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" /></Button>
       </div>
     </section>
   );

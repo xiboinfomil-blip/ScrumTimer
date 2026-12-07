@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { finishWaitingRound, roundSpeakers, rejoinCheckpoint } from '../src/lib/timer/timer-completion.ts';
-import { checkpointContext, checkpointDay, parseCheckpoint, type TimerState } from '../src/lib/timer/timer-checkpoint.ts';
+import { addLateArrival, finishWaitingRound, roundSpeakers, rejoinCheckpoint } from '../src/lib/timer/timer-completion.ts';
+import { activityContext, checkpointContext, checkpointDay, parseCheckpoint, type TimerState } from '../src/lib/timer/timer-checkpoint.ts';
 import { completedRound } from '../src/lib/history/history.ts';
 import type { TeamState } from '../src/types/team.ts';
 
@@ -61,4 +61,38 @@ test('late mood rebases checkpoint context without losing finished turns or post
   const rewritten = { ...saved, timer: resumed.timer, postponed: resumed.team.postponed, context: checkpointContext(resumed.team) };
   assert.equal(parseCheckpoint(JSON.stringify(rewritten), resumed.team, now)?.roundId, 'same-round');
   assert.equal(rejoinCheckpoint(saved, team, 'alice', 2), null);
+});
+
+test('absent arrivals join at the end with their activity answer and a recoverable checkpoint', () => {
+  const now = new Date();
+  const originalTeam = { ...team, roster: [team.roster[0], { ...team.roster[1], present: false }], session: ['alice'], postponed: [] };
+  const timer = { ...waiting(), people: [waiting().people[0]], activeId: 'alice', previousId: null, remaining: 77, running: false };
+  const activity = { preference: 'random' as const, day: checkpointDay(now), meter: 'traffic' as const, answers: { alice: { choice: 0, text: '' } }, automatic: true as const };
+  const checkpoint = { version: 1 as const, day: checkpointDay(now), context: checkpointContext(originalTeam), activity: activityContext(activity), session: ['alice'], postponed: [], timer, roundId: null };
+  const joined = addLateArrival(checkpoint, originalTeam, activity, 'bob', { choice: 2 })!;
+  assert.deepEqual(joined.timer.people[0], timer.people[0]);
+  assert.equal(joined.timer.remaining, 77);
+  assert.equal(joined.timer.activeId, 'alice');
+  assert.deepEqual(joined.team.session, ['alice', 'bob']);
+  assert.equal(joined.team.roster[1].present, true);
+  assert.equal(joined.team.roster[1].mood, null);
+  assert.equal(joined.activity.answers.bob.choice, 2);
+  const rewritten = { ...checkpoint, context: checkpointContext(joined.team), activity: activityContext(joined.activity), session: joined.team.session, timer: joined.timer };
+  assert.ok(parseCheckpoint(JSON.stringify(rewritten), joined.team, now, joined.activity));
+  assert.equal(addLateArrival(checkpoint, originalTeam, activity, 'bob', { choice: 3 }), null);
+  assert.equal(addLateArrival(checkpoint, originalTeam, activity, 'alice', { choice: 0 }), null);
+  assert.equal(addLateArrival({ ...checkpoint, timer: { ...timer, running: true } }, originalTeam, activity, 'bob', { choice: 0 }), null);
+  assert.equal(addLateArrival({ ...checkpoint, roundId: 'archived' }, originalTeam, activity, 'bob', { choice: 0 }), null);
+  const original = { preference: 'original' as const, day: activity.day, meter: null, answers: {}, automatic: true as const };
+  const originalCheckpoint = { ...checkpoint, activity: activityContext(original) };
+  const mood = addLateArrival(originalCheckpoint, originalTeam, original, 'bob', { mood: 4 })!;
+  assert.equal(mood.team.roster[1].mood, 4);
+  assert.equal(mood.timer.people[1].mood, 4);
+  assert.equal(addLateArrival(originalCheckpoint, originalTeam, original, 'bob', { choice: 0 }), null);
+  const legacy = { ...originalCheckpoint, activity: undefined };
+  assert.equal(addLateArrival(legacy, originalTeam, activity, 'bob', { mood: 2 })!.timer.people[1].mood, 2);
+  const noActive = { ...checkpoint, timer: { ...timer, activeId: null, people: timer.people.map(person => ({ ...person, postponed: true })) } };
+  const activated = addLateArrival(noActive, originalTeam, activity, 'bob', { choice: 0 })!;
+  assert.equal(activated.timer.activeId, 'bob');
+  assert.equal(activated.timer.running, false);
 });

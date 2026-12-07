@@ -245,8 +245,8 @@ export function isCommandAllowed(snapshot: RemoteSnapshot | null, command: Pick<
     : Boolean(snapshot.activeId) && (['participant-previous', 'participant-next'].includes(command.action)
       ? snapshot.participantCount > 1
       : validTargetIndex(snapshot, command.targetIndex)
-        && snapshot.participants[command.targetIndex!].present && snapshot.canVote
-        && (/^mood-[1-4]$/.test(command.action) || (command.action === 'mood-postpone' && snapshot.canPostpone)));
+        && snapshot.participants[command.targetIndex!].present
+        && ((/^mood-[1-4]$/.test(command.action) && snapshot.canVote) || (command.action === 'mood-postpone' && snapshot.canPostpone)));
   if (snapshot.page !== 'timer' || !snapshot.activeId || snapshot.completed >= snapshot.total) return false;
   if (snapshot.blackScreen) return command.action === 'black-screen' || command.action === 'start';
   switch (command.action) {

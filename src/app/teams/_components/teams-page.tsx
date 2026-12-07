@@ -32,10 +32,6 @@ import { JiraAccount } from '@/components/jira/jira-account';
 import { useJiraResource } from '@/hooks/jira/use-jira-resource';
 import type { JiraConnection, JiraSprintSelection } from '@/lib/jira/jira';
 import { field, primaryButton, secondaryButton } from '@/components/ui/styles';
-import { NativeSelect } from '@/components/ui/native-select';
-import { localMeters, isPreference, type LocalMeterPreference } from '@/lib/mood/local-meters';
-import { setLocalMeterPreference } from '@/hooks/meeting/use-local-meter';
-import { useNotify } from '@/providers/notification-provider';
 
 const searchable = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr-FR');
 const pageSize = 6;
@@ -44,12 +40,10 @@ type View = 'all' | 'favorites';
 export function TeamsPage() {
   const { teams, activeTeamId, teamBusy, ready, cloudStatus, switchTeam, createTeam, setTeamFavorite } = useTeam();
   const router = useRouter();
-  const notify = useNotify();
   const [query, setQuery] = useState('');
   const [view, setView] = useState<View>('all');
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'ordinary' | 'sprint'>('ordinary');
-  const [meterPreference, setMeterPreference] = useState<LocalMeterPreference>('none');
   const [sprint, setSprint] = useState<JiraSprintSelection>({ cloudId: '', boardId: 0, sprintId: 0 });
   const connection = useJiraResource<JiraConnection>('/api/jira');
   const loginFailure = useSearchParams().get('jira') === 'error';
@@ -103,7 +97,6 @@ export function TeamsPage() {
     const teamId = await createTeam(name.trim(), null, kind === 'sprint' ? sprint : undefined);
     setPending(false);
     if (teamId) {
-      if (!setLocalMeterPreference(teamId, meterPreference)) notify('Activité enregistrée en mémoire seulement : le stockage de ce navigateur est indisponible.', 'warning');
       router.push(`/manage-team${window.location.search}`);
     }
     else setCreateError('Création impossible. Ce nom existe peut-être déjà ; vérifiez aussi la connexion.');
@@ -185,14 +178,7 @@ export function TeamsPage() {
           <form id="create-team-form" onSubmit={event => void create(event)} className="flex flex-col gap-3" noValidate aria-busy={pending && !openingId}>
             <div className="flex items-center justify-between gap-2"><label htmlFor="new-team-name" className="text-xs font-semibold text-ink">Nom de l’équipe</label><p id="team-name-hint" className="text-[11px] tabular-nums text-muted">{name.length} / 60 caractères</p></div>
             <Input ref={nameInput} autoFocus id="new-team-name" value={name} onChange={event => { setName(event.target.value); setCreateError(''); }} placeholder="Ex. Squad Produit" aria-invalid={!!createError} aria-describedby={createError ? 'team-name-hint team-create-error' : 'team-name-hint'} required maxLength={60} disabled={pending} className={`${field} min-h-12 w-full bg-white`} />
-            <label htmlFor="new-team-meter" className="mt-2 text-xs font-semibold text-ink">Activité complémentaire par défaut</label>
-            <NativeSelect id="new-team-meter" value={meterPreference} disabled={pending} onChange={event => { if (isPreference(event.target.value)) setMeterPreference(event.target.value); }} className={`${field} w-full`}>
-              <option value="none">Baromètre d’humeur du jour (1–4)</option>
-              <option value="original">Baromètre d’humeur original (1–4)</option>
-              <option value="random">Aléatoire chaque jour</option>
-              {localMeters.map(meter => <option key={meter.id} value={meter.id}>{meter.title}</option>)}
-            </NativeSelect>
-            <p className="text-xs text-muted">Préférence et réponses locales à ce navigateur, non partagées avec les autres appareils.</p>
+            <p className="text-xs text-muted">L’activité est tirée au hasard et ses réponses restent dans ce navigateur.</p>
             <fieldset className="mt-3 min-w-0 border-0 p-0"><legend className="mb-2 text-xs font-semibold text-ink">Type d’équipe</legend><div className="grid grid-cols-2 gap-2" role="group" aria-label="Type d’équipe">{(['ordinary', 'sprint'] as const).map(value => <Button key={value} type="button" disabled={pending} aria-label={value === 'ordinary' ? 'Ordinaire' : 'Sprint Jira'} aria-pressed={kind === value} onClick={() => { setKind(value); setCreateError(''); }} className={`grid min-h-[76px] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-2 items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-3 ${kind === value ? 'border-brand bg-blue-50/70 text-brand ring-1 ring-brand' : 'border-line bg-white text-ink hover:border-brand/40 hover:bg-slate-50'}`} variant="ghost">
               <span aria-hidden="true" className={`row-span-2 grid size-9 shrink-0 place-items-center rounded-lg ${kind === value ? 'bg-white text-brand' : 'bg-slate-100 text-muted'}`}>{value === 'ordinary' ? <NavIcon name="people" width="20" height="20" /> : <AccountTreeOutlinedIcon size={20} />}</span><span className="min-w-0 self-end text-xs font-semibold">{value === 'ordinary' ? 'Ordinaire' : 'Sprint Jira'}</span><span aria-hidden="true" className={`col-start-3 row-start-1 grid size-4 shrink-0 place-items-center rounded-full border ${kind === value ? 'border-brand bg-brand text-white' : 'border-slate-300'}`}>{kind === value && <NavIcon name="check" width="12" height="12" />}</span><span className="col-span-2 col-start-2 row-start-2 min-w-0 self-start text-[10px] leading-4 text-muted">{value === 'ordinary' ? 'Équipe classique' : 'Sprint Jira actif'}</span>
             </Button>)}</div></fieldset>

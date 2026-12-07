@@ -656,6 +656,7 @@ test('workflow remote actions are constrained to the active page and participant
   const absentMood = { ...mood, participants: mood.participants.map((person, index) => ({ ...person, present: index !== 0 })) };
   assert.equal(isCommandAllowed(absentMood, { action: 'mood-1', targetIndex: 0, version: 'v1' }), false);
   assert.equal(isCommandAllowed({ ...mood, canVote: false }, { action: 'mood-1', targetIndex: 0, version: 'v1' }), false);
+  assert.equal(isCommandAllowed({ ...mood, canVote: false, activityLocal: true }, { action: 'mood-postpone', targetIndex: 1, version: 'v1' }), true);
   assert.equal(isCommandAllowed({ ...mood, canPostpone: false }, { action: 'mood-postpone', targetIndex: 1, version: 'v1' }), false);
   assert.equal(isCommandAllowed({ ...participants, participantCount: 1 }, { action: 'participant-next', version: 'v1' }), false);
   assert.equal(isCommandAllowed({ ...participants, canContinue: false }, { action: 'participant-continue', version: 'v1' }), false);

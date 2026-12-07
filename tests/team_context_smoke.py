@@ -16,10 +16,10 @@ with sync_playwright() as p:
     for width, height in [(320, 568), (1366, 768)]:
         context = browser.new_context(viewport={'width': width, 'height': height}, reduced_motion='reduce', service_workers='block')
         bootstrap = install_browser_bootstrap(context)
+        context.add_init_script('Math.random = () => 0.999;')
         context.add_init_script("for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, {get() { throw new Error('Storage forbidden'); }});")
         teams = {key: team_fixture(roster=[{'id': key, 'name': name, 'present': True, 'mood': None, 'moodUpdatedAt': None}]) for key, name in [(A, 'Alice'), (B, 'Bob')]}
         meters, patches, reads = {}, [], []
-        race = {'lock': False}
 
         def api(route):
             req = route.request
@@ -41,10 +41,6 @@ with sync_playwright() as p:
                 assert key in teams
                 if req.method == 'PATCH':
                     patches.append(key)
-                    if race['lock']:
-                        race['lock'] = False
-                        route.fulfill(status=409, json={'error': 'Verrouillé'})
-                        return
                     assert not any(person['mood'] is not None for person in teams[key]['roster'])
                     meters[key] = req.post_data_json
                 elif req.method == 'POST':
@@ -69,26 +65,19 @@ with sync_playwright() as p:
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(BASE + '/mood?team=' + B)
         select = page.locator('#meter-catalogue-select')
-        expect(select).to_be_enabled()
+        expect(select).to_have_value('-2')
+        expect(select).to_be_disabled()
         expect(page.get_by_role('button', name='Choisir une équipe : Beta', exact=True)).to_have_count(0)
         assert reads and all(key == B for key in reads)
         first = meters[B]['meterId']
-        assert first in DECKS
+        assert first == 'original'
         page.reload()
-        expect(select).to_be_enabled()
-        assert meters[B]['meterId'] != first
-        assert patches == [B]
-        # A concurrent vote rejects the new random choice: use the server winner.
+        expect(select).to_have_value('-2')
+        expect(select).to_be_disabled()
+        assert meters[B]['meterId'] == first
+        assert not patches
         previous = deepcopy(meters[B])
-        race['lock'] = True
-        page.reload()
-        expect(select).to_be_enabled()
-        assert meters[B] == previous
-        assert len(patches) == 2
-        # Remote slide metadata loads after the catalogue becomes selectable.
-        # Wait for that slide and its context save before injecting a server
-        # vote, or a pending client PUT can overwrite the mock's injected vote.
-        expect(page.locator('#meter-slide-stack').get_by_role('img')).to_be_visible()
+        expect(page.locator('#default-mood-meter')).to_be_visible()
         page.wait_for_function("document.querySelector('.site-header [role=status]')?.title === 'Équipe enregistrée dans Neon.'")
         # Once votes exist, refresh must neither shuffle nor send a PATCH.
         teams[B]['roster'][0]['mood'] = 2
@@ -96,7 +85,7 @@ with sync_playwright() as p:
         page.reload()
         expect(select).to_be_disabled()
         expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé')
-        assert len(patches) == 2 and meters[B] == previous
+        assert not patches and meters[B] == previous
         page.get_by_role('link', name='Participants', exact=True).click()
         # The team query already matches on /mood. Wait for navigation to
         # commit before reloading, otherwise the mobile meter tab hides Bob.
@@ -123,5 +112,5 @@ with sync_playwright() as p:
         assert context.cookies() == []
         bootstrap.assert_no_unexpected_api()
         context.close()
-        print(f'PASS team refresh/navigation/isolation/fallback + random/locked/race {width}x{height}')
+        print(f'PASS team refresh/navigation/isolation/fallback + automatic original/locked {width}x{height}')
     browser.close()

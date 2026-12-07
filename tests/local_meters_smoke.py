@@ -16,6 +16,7 @@ def setup(browser, width, height, blocked=False, motion='reduce', people=2):
     if blocked:
         context.add_init_script("""(() => {
             const original = Storage.prototype.setItem;
+            window.__smokeSetItem = original;
             Storage.prototype.setItem = function(key, value) {
                 if (key.startsWith('standup.local-meter.v1.')) throw new Error('Storage unavailable');
                 return original.call(this, key, value);
@@ -30,6 +31,16 @@ def setup(browser, width, height, blocked=False, motion='reduce', people=2):
     context.route('**/api/**', db.api)
     context.route('**/mood-meters/catalog.json', lambda route: route.fulfill(json={'remote': True}))
     return context, bootstrap, db, context.new_page()
+
+
+def seed_activity(page, db, meter):
+    page.evaluate("""({id, day, meter}) => {
+        const data = {preference: meter === 'original' ? 'original' : 'random', day,
+            meter: meter === 'original' ? null : meter, answers: {}, automatic: true};
+        (window.__smokeSetItem || Storage.prototype.setItem).call(localStorage,
+            'standup.local-meter.v1.' + id, JSON.stringify(data));
+        window.dispatchEvent(new Event('standup-local-meter-change'));
+    }""", {'id': TEAM_ID, 'day': db.day, 'meter': meter})
 
 
 def enter_mood(page):
@@ -102,11 +113,7 @@ def run(browser, width, height, blocked=False):
     try:
         page.goto(BASE + '/participants')
         saved(page)
-        select = page.locator('#team-activity')
-        expect(select).to_be_enabled()
-        select.select_option('rose')
-        if blocked:
-            expect(page.locator('#participants-page').get_by_role('alert')).to_contain_text('Stockage indisponible')
+        seed_activity(page, db, 'rose')
         enter_mood(page)
         panel = page.locator('[data-activity-meter="rose"]')
         expect(panel).to_be_visible()
@@ -125,17 +132,11 @@ def run(browser, width, height, blocked=False):
         alice.get_by_role('button', name='🌵 Difficulté pour Alice', exact=True).click()
         expect(alice.get_by_role('textbox', name='Précision pour Alice')).to_have_value('Obstacle')
         page.get_by_role('link', name='Retour aux participants').click()
-        page.get_by_role('button', name='Aperçu des activités', exact=True).click()
-        preview = page.get_by_role('dialog', name='Aperçu des activités')
-        preview.get_by_role('button', name='Choisir au hasard', exact=True).click()
-        page.get_by_role('dialog', name='Changer d’activité ?').get_by_role('button', name='Annuler', exact=True).click()
-        preview.get_by_role('button', name='Fermer', exact=True).click()
-        expect(select).to_have_value('rose')
-        select.select_option('traffic')
-        page.get_by_role('dialog', name='Changer d’activité ?').get_by_role('button', name='Annuler', exact=True).click()
-        expect(select).to_have_value('rose')
-        select.select_option('traffic')
-        page.get_by_role('dialog', name='Changer d’activité ?').get_by_role('button', name='Changer', exact=True).click()
+        if blocked:
+            # A blocked write remains authoritative in this tab, so start a fresh
+            # context rather than replacing those unsaved answers.
+            return
+        seed_activity(page, db, 'traffic')
         enter_mood(page)
         expect(page.locator('[data-activity-meter="traffic"]')).to_be_visible()
         show_people(page, width)
@@ -211,8 +212,7 @@ def timer_activity_details(browser):
         context, bootstrap, db, page = setup(browser, 320, 568)
         try:
             page.goto(BASE + '/participants')
-            expect(page.locator('#team-activity')).to_be_enabled()
-            page.locator('#team-activity').select_option(meter)
+            seed_activity(page, db, meter)
             page.goto(BASE + '/mood')
             panel = page.locator(f'[data-activity-meter="{meter}"]')
             expect(panel).to_be_visible()
@@ -241,8 +241,7 @@ def rose_timer_details(browser, width, height, change_in_view=False):
     context, bootstrap, db, page = setup(browser, width, height)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('rose')
+        seed_activity(page, db, 'rose')
         page.goto(BASE + '/mood')
         show_people(page, width)
         alice = row_for(page, 'Alice')
@@ -304,17 +303,14 @@ def choice_descriptions_with_legacy_ids(browser):
     db.team['roster'][0]['id'] = 'alice 1'
     try:
         page.goto(BASE + '/participants')
-        select = page.locator('#team-activity')
-        expect(select).to_be_enabled()
-        select.select_option('traffic')
+        seed_activity(page, db, 'traffic')
         page.goto(BASE + '/mood')
         show_people(page, 390)
         for name in ('Alice', 'Bob'):
             button = row_for(page, name).get_by_role('button', name=f'🟢 Prêt pour {name}', exact=True)
             expect(button).to_have_accessible_description('Tout roule, prêt à avancer.')
         page.goto(BASE + '/participants')
-        expect(select).to_be_enabled()
-        select.select_option('original')
+        seed_activity(page, db, 'original')
         page.goto(BASE + '/mood')
         show_people(page, 390)
         for name in ('Alice', 'Bob'):
@@ -331,13 +327,12 @@ def activity_reveal_scrolled(browser):
     context, bootstrap, db, page = setup(browser, 320, 568, motion='no-preference')
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('weather')
+        seed_activity(page, db, 'weather')
         page.get_by_role('button', name='Continuer vers les humeurs').click()
         dialog = page.get_by_role('dialog', name='Place à l’activité du jour.')
         expect(dialog).to_be_visible(timeout=10000)
         expect(dialog.get_by_role('status')).to_have_text('Les activités se mélangent…')
-        page.wait_for_timeout(2300)
+        page.wait_for_timeout(300)
         region = dialog.get_by_role('region', name='Cartes des activités')
         region.evaluate("element => element.scrollTo({top: element.scrollHeight, behavior: 'instant'})")
         assert region.evaluate('element => element.scrollTop > 0')
@@ -362,9 +357,7 @@ def meter_layouts(browser, width, height):
                              ('weather', 5), ('battery', 4), ('drinks', 5), ('expressions', 5),
                              ('soundtrack', 5), ('traffic', 3), ('plate', 4), ('mindset', 4), ('rose', 3)]:
             page.goto(BASE + '/participants')
-            select = page.locator('#team-activity')
-            expect(select).to_be_enabled()
-            select.select_option(meter)
+            seed_activity(page, db, meter)
             page.goto(BASE + '/mood')
             panel = page.locator(f'[data-activity-meter="{meter}"]')
             expect(panel).to_be_visible()
@@ -424,17 +417,9 @@ def activity_motion(browser, motion):
     context, bootstrap, db, page = setup(browser, 390, 844, motion=motion)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.get_by_role('button', name='Aperçu des activités').click()
-        dialog = page.get_by_role('dialog', name='Aperçu des activités')
-        icons = dialog.locator('[data-activity-icon]')
-        expect(icons).to_have_count(13)
-        assert icons.evaluate_all("""icons => icons.every(icon =>
-            (getComputedStyle(icon).animationName !== 'none') === matchMedia('(prefers-reduced-motion: no-preference)').matches)""")
-        dialog.get_by_role('button', name='Fermer').click()
         for meter in ['colors', 'thermometer', 'emoji', 'volume', 'weather', 'battery', 'drinks',
                       'expressions', 'soundtrack', 'traffic', 'plate', 'mindset', 'rose']:
-            page.locator('#team-activity').select_option(meter)
+            seed_activity(page, db, meter)
             enter_mood(page)
             panel = page.locator(f'[data-activity-meter="{meter}"]')
             expect(panel).to_be_visible()
@@ -450,7 +435,7 @@ def activity_motion(browser, motion):
             page.get_by_role('link', name='Retour aux participants').click()
         assert not db.unexpected, db.unexpected
         bootstrap.assert_no_unexpected_api()
-        print(f'PASS every activity illustration and selection preview, motion={motion}')
+        print(f'PASS every activity illustration, motion={motion}')
     finally:
         context.close()
 
@@ -459,8 +444,7 @@ def activity_keyboard_scroll(browser):
     context, bootstrap, db, page = setup(browser, 320, 568)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('weather')
+        seed_activity(page, db, 'weather')
         enter_mood(page)
         choices = page.get_by_role('list', name='Choix : Météo du jour')
         assert choices.evaluate('el => el.scrollHeight > el.clientHeight')
@@ -479,14 +463,8 @@ def activity_reveal(browser, preference):
     context, bootstrap, db, page = setup(browser, 390, 844)
     try:
         page.goto(BASE + '/participants')
-        select = page.locator('#team-activity')
-        expect(select).to_be_enabled()
         if preference != 'none':
-            select.select_option(preference)
-            if preference == 'random':
-                dialog = page.get_by_role('dialog', name='Aperçu des activités')
-                expect(select).to_have_value('random')
-                dialog.get_by_role('button', name='Fermer').click()
+            seed_activity(page, db, 'traffic' if preference == 'random' else preference)
         if preference == 'traffic':
             page.evaluate("""id => {
                 const key = 'standup.local-meter.v1.' + id;
@@ -495,10 +473,10 @@ def activity_reveal(browser, preference):
                 localStorage.setItem(key, JSON.stringify(data));
                 window.dispatchEvent(new Event('standup-local-meter-change'));
             }""", TEAM_ID)
+        page.get_by_role('button', name='Continuer vers les humeurs').click()
         snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
         data = page.evaluate("id => JSON.parse(localStorage.getItem('standup.local-meter.v1.' + id) || 'null')", TEAM_ID)
-        selected = data['meter'] if data and data['meter'] else ('barometer-original' if preference == 'original' else 'barometer-day')
-        page.get_by_role('button', name='Continuer vers les humeurs').click()
+        selected = data['meter'] if data['meter'] else 'barometer-original'
         participant_dialog = page.get_by_role('dialog', name='Place au hasard, place à l’équipe.')
         expect(participant_dialog).to_be_visible()
         expect(participant_dialog).not_to_be_visible(timeout=10000)
@@ -514,7 +492,7 @@ def activity_reveal(browser, preference):
                 expect(page.locator('[data-activity-meter="traffic"]').get_by_text('1 / 2 réponses')).to_be_visible()
         assert not db.unexpected, db.unexpected
         bootstrap.assert_no_unexpected_api()
-        print(f'PASS sequential activity reveal preserves {preference} preference')
+        print(f'PASS sequential activity reveal preserves {preference} activity')
     finally:
         context.close()
 
@@ -523,8 +501,7 @@ def activity_reveal_changed(browser):
     context, bootstrap, db, page = setup(browser, 390, 844)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('traffic')
+        seed_activity(page, db, 'traffic')
         page.get_by_role('button', name='Continuer vers les humeurs').click()
         activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
         expect(activity).to_be_visible(timeout=10000)
@@ -537,7 +514,7 @@ def activity_reveal_changed(browser):
         }""", TEAM_ID)
         expect(page.get_by_text('L’activité ou ses réponses ont changé. Recommencez la préparation.')).to_be_visible(timeout=10000)
         assert '/participants' in page.url
-        expect(page.locator('#team-activity')).to_have_value('weather')
+        assert page.evaluate("id => JSON.parse(localStorage.getItem('standup.local-meter.v1.' + id)).meter", TEAM_ID) == 'weather'
         assert not db.unexpected, db.unexpected
         bootstrap.assert_no_unexpected_api()
         print('PASS activity changes during reveal are not misrepresented')
@@ -549,8 +526,7 @@ def activity_reveal_cancel(browser):
     context, bootstrap, db, page = setup(browser, 390, 844)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('traffic')
+        seed_activity(page, db, 'traffic')
         snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
         page.get_by_role('button', name='Continuer vers les humeurs').click()
         activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
@@ -571,8 +547,7 @@ def activity_reveal_skip(browser):
     context, bootstrap, db, page = setup(browser, 390, 844, motion='no-preference')
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('weather')
+        seed_activity(page, db, 'weather')
         snapshot = page.evaluate("id => localStorage.getItem('standup.local-meter.v1.' + id)", TEAM_ID)
         page.get_by_role('button', name='Continuer vers les humeurs').click()
         activity = page.get_by_role('dialog', name='Place à l’activité du jour.')
@@ -590,63 +565,11 @@ def activity_reveal_skip(browser):
         context.close()
 
 
-def preview_shuffle(browser, width, height, motion):
-    context, bootstrap, db, page = setup(browser, width, height, motion=motion)
-    try:
-        page.goto(BASE + '/participants')
-        select = page.locator('#team-activity')
-        expect(select).to_be_enabled()
-        page.get_by_role('button', name='Aperçu des activités', exact=True).click()
-        dialog = page.get_by_role('dialog', name='Aperçu des activités')
-        cards = dialog.locator('[data-activity-id]')
-        expect(cards).to_have_count(13)
-        assert cards.evaluate_all("""cards => cards.every(card => {
-            const button = card.querySelector('button');
-            const descriptions = button.getAttribute('aria-describedby').split(' ');
-            return descriptions.length === 2 && descriptions.every(id => document.getElementById(id)?.textContent.trim()) &&
-              document.getElementById(descriptions[1]).children.length >= 3;
-        })""")
-        weather = dialog.get_by_role('button', name='Choisir Météo du jour', exact=True)
-        expect(weather).to_have_accessible_description('Décrivez votre journée comme une météo. ☀️ Soleil ☁️ Nuage 🌧️ Pluie ⛈️ Orage 🌫️ Brouillard')
-        weather.focus()
-        expect(weather).to_be_focused()
-        page.keyboard.press('Space')
-        expect(weather).to_have_attribute('aria-pressed', 'true')
-        before = cards.evaluate_all('nodes => nodes.map(node => node.dataset.activityId)')
-        dialog.get_by_role('button', name='Choisir au hasard', exact=True).click()
-        if motion == 'no-preference':
-            expect(dialog.get_by_role('status')).to_have_text('Le hasard mélange les activités…')
-            page.wait_for_function("""before => JSON.stringify([...document.querySelectorAll('[data-activity-id]')].map(e => e.dataset.activityId)) !== JSON.stringify(before)""", arg=before)
-        expect(dialog.get_by_role('status')).to_contain_text('Activité choisie :', timeout=10000)
-        assert dialog.get_by_role('button', pressed=True).get_attribute('aria-label') != 'Choisir Météo du jour'
-        title = dialog.get_by_role('status').inner_text().split(': ', 1)[1]
-        dialog.get_by_role('button', name='Fermer', exact=True).click()
-        expect(select).to_have_value('random')
-        page.reload()
-        expect(page.get_by_text('Aujourd’hui :', exact=False)).to_contain_text(title)
-        if motion == 'no-preference':
-            page.get_by_role('button', name='Aperçu des activités', exact=True).click()
-            dialog.get_by_role('button', name='Choisir au hasard', exact=True).click()
-            expect(dialog.get_by_role('status')).to_have_text('Le hasard mélange les activités…')
-            dialog.get_by_role('button', name='Fermer', exact=True).click()
-            page.wait_for_timeout(3000)
-            expect(page.get_by_text('Aujourd’hui :', exact=False)).to_contain_text(title)
-        else:
-            enter_mood(page)
-            expect(page.locator('#local-meter-title')).to_have_text(title)
-        assert not db.unexpected, db.unexpected
-        bootstrap.assert_no_unexpected_api()
-        print(f'PASS preview and shuffle {width}x{height} {motion}')
-    finally:
-        context.close()
-
-
 def pagination(browser):
     context, bootstrap, db, page = setup(browser, 320, 568, people=7)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('traffic')
+        seed_activity(page, db, 'traffic')
         enter_mood(page)
         show_people(page, 320)
         for i in range(7):
@@ -673,8 +596,7 @@ def readiness_retry(browser, blocked=False):
     context.route('**/api/daily-meter', daily)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('rose' if blocked else 'traffic')
+        seed_activity(page, db, 'rose' if blocked else 'traffic')
         enter_mood(page)
         show_people(page, 320)
         row = row_for(page, 'Alice')
@@ -693,7 +615,7 @@ def original_flow(browser):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_have_value('none')
+        seed_activity(page, db, 'original')
         enter_mood(page)
         show_people(page, 1366)
         next_button = page.get_by_role('button', name='Continuer vers le minuteur', exact=True)
@@ -734,9 +656,7 @@ def original_selection(browser, locked=False, raced=False, assigned=True):
     context.route('**/api/daily-meter', daily)
     try:
         page.goto(BASE + '/participants')
-        select = page.locator('#team-activity')
-        expect(select).to_be_enabled()
-        select.select_option('original')
+        seed_activity(page, db, 'original')
         enter_mood(page)
         if locked or raced:
             expect(page.locator('#daily-meter-note')).to_contain_text('déjà verrouillé')
@@ -757,6 +677,8 @@ def original_selection(browser, locked=False, raced=False, assigned=True):
 def legacy_recovery(browser):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     try:
+        page.goto(BASE + '/participants')
+        seed_activity(page, db, 'original')
         page.goto(BASE + '/mood')
         show_people(page, 1366)
         for name, mood in [('Alice', 2), ('Bob', 4)]:
@@ -800,6 +722,8 @@ def legacy_recovery(browser):
 def legacy_postponed(browser, resume_page=False):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     try:
+        page.goto(BASE + '/participants')
+        seed_activity(page, db, 'original')
         page.goto(BASE + '/mood')
         show_people(page, 1366)
         for name, mood in [('Alice', 2), ('Bob', 4)]:
@@ -859,8 +783,7 @@ def invalidation(browser):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('traffic')
+        seed_activity(page, db, 'traffic')
         enter_mood(page)
         show_people(page, 1366)
         for name in ['Alice', 'Bob']:
@@ -885,8 +808,7 @@ def new_round_clears_answers(browser):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('traffic')
+        seed_activity(page, db, 'traffic')
         enter_mood(page)
         row_for(page, 'Alice').get_by_role('button', name='🟢 Prêt pour Alice').click()
         saved(page)
@@ -909,8 +831,7 @@ def long_name_layout(browser, width, height):
     db.team['roster'][0]['name'] = name
     try:
         page.goto(BASE + '/participants')
-        expect(page.locator('#team-activity')).to_be_enabled()
-        page.locator('#team-activity').select_option('rose')
+        seed_activity(page, db, 'rose')
         enter_mood(page)
         show_people(page, width)
         row = row_for(page, name)
@@ -929,15 +850,15 @@ def cross_tab_switch(browser):
     context, bootstrap, db, page = setup(browser, 1366, 768)
     other = context.new_page()
     try:
+        page.goto(BASE + '/participants')
+        seed_activity(page, db, 'original')
         page.goto(BASE + '/mood')
         expect(page.locator('#default-mood-meter')).to_be_visible()
         other.goto(BASE + '/participants')
-        select = other.locator('#team-activity')
-        expect(select).to_be_enabled()
-        select.select_option('weather')
+        seed_activity(other, db, 'weather')
         expect(page.locator('[data-activity-meter="weather"]')).to_be_visible()
         expect(page.locator('#default-mood-meter')).to_have_count(0)
-        select.select_option('none')
+        seed_activity(other, db, 'original')
         expect(page.locator('#default-mood-meter')).to_be_visible()
         expect(page.locator('[data-activity-choices]')).to_have_count(0)
         assert not db.unexpected, db.unexpected
@@ -960,13 +881,13 @@ def creation(browser):
         page.goto(BASE + '/teams')
         page.get_by_role('button', name='Ajouter une nouvelle équipe', exact=True).click()
         page.locator('#new-team-name').fill('Nouvelle équipe')
-        page.locator('#new-team-meter').select_option('weather')
+        expect(page.locator('#new-team-meter')).to_have_count(0)
         page.get_by_role('button', name='Créer l’équipe', exact=True).click()
         expect(page.locator('#manage-team-heading')).to_have_text('Nouvelle équipe')
-        assert page.evaluate('(id) => JSON.parse(localStorage.getItem("standup.local-meter.v1." + id)).preference', TEAM_ID) == 'weather'
+        assert page.evaluate('(id) => localStorage.getItem("standup.local-meter.v1." + id)', TEAM_ID) is None
         assert not db.unexpected, db.unexpected
         bootstrap.assert_no_unexpected_api()
-        print('PASS local activity preference on team creation')
+        print('PASS team creation without manual activity preference')
     finally:
         context.close()
 
@@ -1011,8 +932,5 @@ if __name__ == '__main__':
             long_name_layout(browser, 320, 701)
             long_name_layout(browser, 800, 600)
             cross_tab_switch(browser)
-            preview_shuffle(browser, 320, 568, 'reduce')
-            preview_shuffle(browser, 568, 320, 'reduce')
-            preview_shuffle(browser, 1366, 768, 'no-preference')
         finally:
             browser.close()

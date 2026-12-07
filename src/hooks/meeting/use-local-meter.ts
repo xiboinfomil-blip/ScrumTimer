@@ -1,26 +1,32 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { localDay, normalizeLocalMeters, type LocalMeterData, type LocalMeterPreference } from '@/lib/mood/local-meters';
+import { drawActivity, localDay, normalizeLocalMeters, type LocalMeterData } from '@/lib/mood/local-meters';
 
 const prefix = 'standup.local-meter.v1.';
 const memory = new Map<string, LocalMeterData>();
 const unsaved = new Set<string>();
+const lockedDays = new Map<string, string>();
 export const localMeterChanged = 'standup-local-meter-change';
+
+export function lockLocalMeterDay(teamId: string, day: string | null) {
+  if (day) lockedDays.set(teamId, day);
+  else lockedDays.delete(teamId);
+}
 
 export function readLocalMeter(teamId: string): { data: LocalMeterData; unavailable: boolean } {
   try {
-    if (unsaved.has(teamId)) return { data: normalizeLocalMeters(memory.get(teamId), teamId), unavailable: true };
+    if (unsaved.has(teamId)) return { data: normalizeLocalMeters(memory.get(teamId), teamId, lockedDays.get(teamId)), unavailable: true };
     const raw = window.localStorage.getItem(prefix + teamId);
-    const data = normalizeLocalMeters(raw ? JSON.parse(raw) : memory.get(teamId), teamId);
+    const data = normalizeLocalMeters(raw ? JSON.parse(raw) : memory.get(teamId), teamId, lockedDays.get(teamId));
     memory.set(teamId, data);
     return { data, unavailable: false };
   } catch {
-    return { data: normalizeLocalMeters(memory.get(teamId), teamId), unavailable: true };
+    return { data: normalizeLocalMeters(memory.get(teamId), teamId, lockedDays.get(teamId)), unavailable: true };
   }
 }
 
-function write(teamId: string, data: LocalMeterData): boolean {
+export function writeLocalMeter(teamId: string, data: LocalMeterData): boolean {
   memory.set(teamId, data);
   let saved = true;
   try { window.localStorage.setItem(prefix + teamId, JSON.stringify(data)); unsaved.delete(teamId); }
@@ -29,9 +35,10 @@ function write(teamId: string, data: LocalMeterData): boolean {
   return saved;
 }
 
-export function setLocalMeterPreference(teamId: string, preference: LocalMeterPreference): boolean {
-  const current = readLocalMeter(teamId).data;
-  return write(teamId, normalizeLocalMeters({ ...current, preference }, teamId));
+export function prepareRandomActivity(teamId: string, preserve: boolean) {
+  const current = readLocalMeter(teamId);
+  const data = drawActivity(current.data, preserve);
+  return { data, unavailable: data === current.data ? current.unavailable : !writeLocalMeter(teamId, data) };
 }
 
 export function useLocalMeter(teamId: string | null) {
@@ -55,9 +62,9 @@ export function useLocalMeter(teamId: string | null) {
   }, [teamId]);
   const update = useCallback((change: (data: LocalMeterData) => LocalMeterData) => {
     if (!teamId) return;
-    const next = normalizeLocalMeters(change(readLocalMeter(teamId).data), teamId);
-    const saved = write(teamId, next);
-    setSnapshot({ teamId, data: next, unavailable: !saved });
+    const next = normalizeLocalMeters(change(readLocalMeter(teamId).data), teamId, lockedDays.get(teamId));
+    writeLocalMeter(teamId, next);
+    setSnapshot({ teamId, ...readLocalMeter(teamId) });
   }, [teamId]);
   return { data: snapshot?.teamId === teamId ? snapshot.data : null, unavailable: snapshot?.teamId === teamId && snapshot.unavailable, update };
 }

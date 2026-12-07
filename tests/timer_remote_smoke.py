@@ -544,8 +544,12 @@ def main():
                 phone.get_by_role('button', name='Continuer vers les humeurs', exact=True).click()
                 expect(host.locator('#mood-page')).to_be_visible(timeout=20000)
                 mood_list = phone.get_by_role('list', name='Humeurs de l’équipe')
-                expect(mood_list.get_by_role('listitem')).to_have_count(3)
+                expect(mood_list.get_by_role('listitem').first).to_be_visible()
+                mood_paged = mood_list.get_by_text('Bob', exact=True).count() == 0
+                if mood_paged:
+                    phone.get_by_role('button', name='Page suivante · mood', exact=True).click()
                 bob_mood = mood_list.get_by_role('listitem').filter(has_text='Bob')
+                expect(bob_mood).to_be_visible()
                 mood_four = bob_mood.get_by_role('button', name='Humeur 4 pour Bob', exact=True)
                 expect(mood_four).to_be_enabled()
                 mood_four.click()
@@ -774,7 +778,8 @@ def main():
                 assert [c['action'] for c in api.commands] == [
                     'attendance-toggle', 'attendance-toggle',
                     'attendance-toggle', 'attendance-toggle',
-                    'participant-continue', 'mood-4', 'mood-4', 'mood-3', 'mood-continue',
+                    'participant-continue', *(['list-next'] if mood_paged else []),
+                    'mood-4', 'mood-4', 'mood-3', 'mood-continue',
                     'start', 'pause', 'penalty', 'restart', 'start', 'black-screen',
                     'black-screen', 'start', 'restart', 'black-screen'], api.commands
                 next_button.click()
@@ -904,7 +909,8 @@ def main():
                 assert [c['action'] for c in api.commands] == [
                     'attendance-toggle', 'attendance-toggle',
                     'attendance-toggle', 'attendance-toggle',
-                    'participant-continue', 'mood-4', 'mood-4', 'mood-3', 'mood-continue',
+                    'participant-continue', *(['list-next'] if mood_paged else []),
+                    'mood-4', 'mood-4', 'mood-3', 'mood-continue',
                     'start', 'pause', 'penalty', 'restart', 'start', 'black-screen',
                     'black-screen', 'start', 'restart', 'black-screen', 'next',
                     'previous', 'next', 'pause', 'start'], api.commands
@@ -912,7 +918,7 @@ def main():
                 while not all(c['id'] in api.acks for c in api.commands) and time.monotonic() < deadline:
                     host.wait_for_timeout(100)
                 assert all(c['id'] in api.acks for c in api.commands), (api.commands, api.acks)
-                assert len(api.commands) == 24, api.commands
+                assert len(api.commands) == 24 + int(mood_paged), api.commands
                 for commands in (api.commands[:new_lease_commands], api.commands[new_lease_commands:]):
                     assert len({c['version'] for c in commands}) == len(commands), commands
                 # Complete with native host controls after forgetting the phone.
@@ -1267,7 +1273,14 @@ def remote_reveal_smoke():
                 expect(host.get_by_role('dialog', name='Place au hasard, place à l’équipe.')).to_be_visible()
                 expect(host.get_by_role('dialog', name='Place à l’activité du jour.')).to_be_visible(timeout=10000)
                 expect(host.locator('#mood-page')).to_be_visible(timeout=10000)
-                expect(phone.get_by_role('list', name='Humeurs de l’équipe').get_by_role('listitem')).to_have_count(3)
+                mood_list = phone.get_by_role('list', name='Humeurs de l’équipe')
+                expect(mood_list.get_by_role('listitem').first).to_be_visible()
+                snapshot = api.entries[PAIR_ID]['snapshot']
+                assert len(snapshot['participants']) == 3, snapshot
+                visible = next(item for item in snapshot['lists'] if item['key'] == 'mood')['indices']
+                expect(mood_list.get_by_role('listitem')).to_have_count(len(visible))
+                for index in visible:
+                    expect(mood_list.get_by_text(snapshot['participants'][index]['name'], exact=True)).to_be_visible()
                 host_guard.assert_no_unexpected_api()
                 phone_guard.assert_no_unexpected_api()
                 print(f'PASS remote sequential reveal, motion={motion}', flush=True)

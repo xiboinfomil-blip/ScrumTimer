@@ -184,8 +184,8 @@ def exercise(page, wrapper, motion, record, mood=False):
                    for b in g['rowButtons']), g
         if mood:
             for row in listing.locator('li').all():
-                expect(row.get_by_role('button')).to_have_count(5)
-                expect(row.get_by_role('button', name='Reporter l’humeur et le passage de ',
+                expect(row.get_by_role('button')).to_have_count(6)
+                expect(row.get_by_role('button', name='Reporter le passage de ',
                                        exact=False)).to_be_enabled()
 
     record('first-page geometry / row containment', check_geometry)

@@ -35,7 +35,8 @@ export function normalizeTeam(value: unknown): TeamState {
 
 export function canStartSession(state: TeamState, activity?: LocalMeterData | null): boolean {
   const present = state.roster.filter(person => person.present);
-  if (activity?.meter) return present.length > 0 && present.every(person => Boolean(activity.answers[person.id]));
+  if (activity) return present.some(person => !state.postponed?.includes(person.id))
+    && present.every(person => activity.meter ? Boolean(activity.answers[person.id]) : person.mood !== null);
   return present.some(person => person.mood !== null && !state.postponed?.includes(person.id)) && present.every(person => person.mood !== null || state.postponed?.includes(person.id));
 }
 

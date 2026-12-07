@@ -72,7 +72,7 @@ with sync_playwright() as p:
             expect(page.locator('#mood-page')).to_be_visible()
             if width <= 800:
                 page.get_by_role('button', name='Humeurs de l’équipe', exact=True).click()
-                expect(page.get_by_role('region', name='Humeurs de l’équipe', exact=True)).to_be_visible()
+                expect(page.get_by_role('region', name='Réponses de l’équipe', exact=True)).to_be_visible()
             panels = page.locator('#mood-page [data-view]')
             # A state change must create a finite fade, not an infinite or countdown-driven animation.
             if width <= 800:

@@ -7,14 +7,14 @@ import { TimerAudio } from '@/lib/timer/audio';
 import { timerFrame } from '@/lib/timer/timer';
 import type { Mood, TeamState } from '@/types/team';
 import { completedRound } from '@/lib/history/history';
-import { finishWaitingRound, rejoinTimer, roundSpeakers } from '@/lib/timer/timer-completion';
+import { finishWaitingRound, rejoinTimer, roundSpeakers, type LateAnswer } from '@/lib/timer/timer-completion';
 import { createId } from '@/lib/team/team-storage';
 import { penalizeCurrentTimer, previousSpeaker, previousTimer, recoverTimer, restartCurrentTimer, switchTimerSpeaker, type TimerState } from '@/lib/timer/timer-checkpoint';
 import { visibleModalDialogs } from '@/lib/timer/modal';
 import { readLocalMeter } from '@/hooks/meeting/use-local-meter';
 
 export function useStandupTimer() {
-  const { state: team, activeTeamId, updateTeam, saveRound, getTimerCheckpoint, storeTimerCheckpoint, legacySession } = useTeam();
+  const { state: team, activeTeamId, updateTeam, saveRound, getTimerCheckpoint, storeTimerCheckpoint, legacySession, addLateParticipant } = useTeam();
   const [lateChecking, setLateChecking] = useState(false);
   const [checkpoint] = useState(getTimerCheckpoint);
   const roundId = useRef<string | null>(checkpoint?.roundId ?? null);
@@ -182,6 +182,11 @@ export function useStandupTimer() {
     setLateChecking(true);
   }, [tick, commit]);
   const closeLateCheckin = useCallback(() => setLateChecking(false), []);
+  const addLate = useCallback((id: string, answer: LateAnswer) => {
+    if (latest.current.running || roundId.current) return;
+    const joined = addLateParticipant(id, answer);
+    if (joined) commit(joined);
+  }, [addLateParticipant, commit]);
   useEffect(() => {
     const fullscreenChange = () => {
       if (document.fullscreenElement || !matchMedia('(min-width: 1024px) and (pointer: fine)').matches || !latest.current.running) return;
@@ -226,5 +231,5 @@ export function useStandupTimer() {
     return () => document.removeEventListener('keydown', onKey);
   }, [toggle, next, reset]);
 
-  return { ...timer, lateChecking, closeLateCheckin, person: timer.people.find(p => p.id === timer.activeId), canPrevious: Boolean(previousSpeaker(timer)), duration: team.duration, warning: team.warning, toggle, reset, penalize, restartCurrent, previous, next, select, newRound, addTime, setDuration, setWarning, manage, closeManage, postpone, rejoin, finishWithoutPostponed, openLateCheckin };
+  return { ...timer, lateChecking, closeLateCheckin, addLate, person: timer.people.find(p => p.id === timer.activeId), canPrevious: Boolean(previousSpeaker(timer)), duration: team.duration, warning: team.warning, toggle, reset, penalize, restartCurrent, previous, next, select, newRound, addTime, setDuration, setWarning, manage, closeManage, postpone, rejoin, finishWithoutPostponed, openLateCheckin };
 }

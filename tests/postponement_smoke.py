@@ -4,6 +4,7 @@ Run against a current local app (BROWSER_TEST_URL overrides localhost:3000). Cou
 Date.now, while native timers/RAF and new Date (archive timestamps) stay real.
 """
 from copy import deepcopy
+import json
 import os
 from datetime import datetime, timedelta, timezone
 import re
@@ -19,17 +20,6 @@ SIZES = [(320, 568), (1366, 768)]
 ORIGINAL = {'meterId': 'original', 'title': 'Baromètre original'}
 REMOTE_SLIDES = ['mood-meters/slides/test/page-1.svg',
                  'mood-meters/slides/test/page-2.svg']
-INIT = """
-for (const name of ['localStorage', 'sessionStorage']) {
-    Object.defineProperty(window, name, {get() {
-        throw new Error('Browser storage forbidden');
-    }});
-}
-window.__smokeNow = Date.now();
-Date.now = () => window.__smokeNow;
-"""
-
-
 class WorkspaceMock:
     def __init__(self, remote=False):
         self.remote = remote
@@ -96,7 +86,7 @@ class WorkspaceMock:
                     return
                 self.writes.append(body)
                 # Match existing smoke mocks: lineup/progress are transient.
-                self.team = {**body['team'], 'session': [], 'currentMoodSlide': None}
+                self.team = {**body['team'], 'session': [], 'postponed': [], 'currentMoodSlide': None}
                 self.revision += 1
                 route.fulfill(json={'revision': self.revision})
         elif path == '/api/daily-meter':
@@ -122,6 +112,26 @@ class WorkspaceMock:
 
 def saved(page):
     page.wait_for_function("document.querySelector('.site-header [role=status]')?.title === 'Équipe enregistrée dans Neon.'")
+
+
+def seed_legacy_checkpoint(context, db):
+    team = deepcopy(db.team)
+    db.team['session'] = []
+    db.team['postponed'] = []
+    context.add_init_script("""(() => {
+        const fixture = FIXTURE;
+        const key = 'standup.timer.tab.v1:' + fixture.id;
+        if (sessionStorage.getItem(key)) return;
+        const roster = fixture.team.roster.map(person => ({...person, moodSlide: person.moodSlide ?? null}));
+        const people = roster.map(person => ({...person, done: false, started: false, timeUp: false,
+            speakingSeconds: 0, budgetSeconds: 0, attempts: 0, postponed: fixture.team.postponed.includes(person.id)}));
+        const timer = {people, activeId: 'alice', previousId: null, remaining: fixture.team.duration,
+            turnTotal: fixture.team.duration, running: false, turnStarted: false, focusMode: false,
+            managing: false, ended: false, warned: false, deadline: 0};
+        sessionStorage.setItem(key, JSON.stringify({version: 1, day: fixture.day,
+            context: JSON.stringify({roster, duration: fixture.team.duration, warning: fixture.team.warning}),
+            session: fixture.team.session, postponed: fixture.team.postponed, timer, roundId: null}));
+    })();""".replace('FIXTURE', json.dumps({'id': TEAM_ID, 'day': db.day, 'team': team})))
 
 
 def advance(page, seconds):
@@ -207,7 +217,7 @@ def open_late_checkin(page, db, source, meter_value):
         first, second = layout['images']
         assert abs(first['top'] - second['top']) <= 1 and abs(first['left'] - second['left']) <= 1, ('flip faces should overlap', layout)
         page.screenshot(path=os.path.join(os.environ.get('TEMP', '.'), f"scrum-late-modal-{page.viewport_size['width']}.png"))
-    assert db.daily == db.meter and db.daily_posts == [db.meter], 'late modal must not reassign the daily meter'
+    assert db.daily == db.meter and db.daily_posts == ([] if db.remote else [db.meter]), 'late modal must not reassign the daily meter'
     no_archive(page, db)
     return modal, timer_url
 
@@ -217,7 +227,7 @@ def close_late_checkin(page, db, modal, timer_url):
         modal.get_by_role('button', name='Revenir au tour', exact=True).click()
     expect(modal).not_to_be_visible()
     expect(page).to_have_url(timer_url)
-    assert db.daily == db.meter and db.daily_posts == [db.meter]
+    assert db.daily == db.meter and db.daily_posts == ([] if db.remote else [db.meter])
 
 
 def no_archive(page, db):
@@ -235,6 +245,9 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
     install_browser_bootstrap(context, fullscreen=False, api_guard=False)
     context.add_init_script('window.__smokeNow=Date.now(); Date.now=()=>window.__smokeNow;')
     db = WorkspaceMock(remote)
+    if remote:
+        db.team['roster'][0]['mood'] = 1
+        db.daily = deepcopy(db.meter)
     if extra_postponed:
         db.team['roster'].append({'id': 'charlie', 'name': 'Charlie', 'present': True, 'mood': None, 'moodUpdatedAt': None, 'moodSlide': None})
     meter_value = '0' if remote else '-2'
@@ -247,14 +260,15 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
     try:
         page.goto(BASE + '/participants')
         saved(page)
+        page.evaluate('Math.random=()=>0.999;')
         expect(page.get_by_text('Alice', exact=True)).to_be_visible()
-        assert all(person['present'] and person['mood'] is None for person in db.team['roster'])
+        assert all(person['present'] for person in db.team['roster'])
         page.get_by_role('link', name='Humeurs', exact=True).click()
         expect(page.locator('#meter-catalogue-select')).to_have_value(meter_value)
-        expect(page.locator('#meter-catalogue-select')).to_be_enabled()
-        expect(page.locator('#random-meter-button')).to_be_enabled()
-        expect(page.locator('#daily-meter-note')).to_contain_text('Modifiable avant le premier vote')
-        assert db.daily == db.meter and db.daily_posts == [db.meter]
+        expect(page.locator('#meter-catalogue-select')).to_be_disabled()
+        expect(page.locator('#random-meter-button')).to_be_disabled()
+        expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé après le premier vote' if remote else 'Baromètre original sélectionné')
+        assert db.daily == db.meter and db.daily_posts == ([] if remote else [db.meter])
         if width <= 800:
             page.get_by_role('group', name='Panneau du bilan', exact=True).get_by_role(
                 'button', name='Humeurs de l’équipe', exact=True).click()
@@ -266,12 +280,10 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
         expect(alice_vote).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#meter-catalogue-select')).to_be_disabled()
         expect(page.locator('#random-meter-button')).to_be_disabled()
-        expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé après le premier vote')
+        expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé après le premier vote' if remote else 'Baromètre original sélectionné')
         expect(continue_button).to_be_disabled()
-        if width <= 800:
-            page.get_by_role('navigation', name='Pages de la liste').get_by_role('button', name='Page suivante').click()
-        for index, name in enumerate(['Bob', *(['Charlie'] if extra_postponed else [])]):
-            if index and width <= 800:
+        for name in ['Bob', *(['Charlie'] if extra_postponed else [])]:
+            if not page.get_by_role('button', name=f'Humeur 4 pour {name}', exact=True).count():
                 page.get_by_role('navigation', name='Pages de la liste').get_by_role('button', name='Page suivante').click()
             page.get_by_role('button', name=f'Humeur 4 pour {name}', exact=True).click()
         saved(page)
@@ -284,7 +296,6 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
         for person in db.team['roster']:
             if person['id'] in postponed:
                 person.update({'mood': None, 'moodUpdatedAt': None, 'moodSlide': None})
-        db.team['postponed'] = postponed
         # Restore a pre-change checkpoint: new check-ins cannot postpone unanswered people.
         page.evaluate("""({id, postponed}) => {
             const key = 'standup.timer.tab.v1:' + id;
@@ -348,7 +359,7 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
             assert len(db.history_posts) == 1
             expected_moods = {'alice': 2, 'bob': 4, **({'charlie': 3} if extra_postponed else {})}
             assert {person['id']: person['mood'] for person in db.rounds[0]['people']} == expected_moods
-            assert db.daily_posts == [db.meter], 'return must not assign a different meter'
+            assert db.daily_posts == ([] if remote else [db.meter]), 'return must not assign a different meter'
             if remote:
                 assert all(person['meterTitle'] == 'Même baromètre' for person in db.rounds[0]['people'])
             assert not db.unexpected and not errors, (db.unexpected, errors)
@@ -462,7 +473,7 @@ def run_case(browser, width, height, skip=False, late_at_end=False, remote=False
         saved(page)
         assert db.history_posts == [archived] and db.rounds == [archived]
         assert db.writes and not db.unexpected, db.unexpected
-        assert db.daily_posts == [db.meter]
+        assert db.daily_posts == ([] if remote else [db.meter])
         assert not errors, errors
         print(f'PASS: {width}x{height} original daily meter, late vote via paused Modifier, '
               'Alice progress retained, Bob postponed/waiting/rejoined, exactly one archive; mocked APIs only')
@@ -475,13 +486,14 @@ def run_prestart_case(browser, width, height, existing_mood=None):
                                   reduced_motion='reduce', service_workers='block')
     emulate_fullscreen(context)
     install_browser_bootstrap(context, fullscreen=False, api_guard=False)
-    context.add_init_script(INIT)
+    context.add_init_script('window.__smokeNow=Date.now(); Date.now=()=>window.__smokeNow;')
     db = WorkspaceMock()
     db.team['roster'][0]['mood'] = 2
     db.team['roster'][1]['mood'] = existing_mood
     db.team['session'] = ['alice', 'bob']
     db.team['postponed'] = ['bob']
     db.daily = deepcopy(db.meter)
+    seed_legacy_checkpoint(context, db)
     context.route('**/api/**', db.api)
     context.route('**/mood-meters/catalog.json', lambda route: route.fulfill(json={'remote': True}))
     page = context.new_page()
@@ -547,6 +559,7 @@ def run_waiting_order_case(browser, width, height, passed=False):
     db.team['session'] = ['alice', 'bob', 'charlie', 'dana']
     db.team['postponed'] = ['bob', 'dana']
     db.daily = deepcopy(db.meter)
+    seed_legacy_checkpoint(context, db)
     context.route('**/api/**', db.api)
     context.route('**/mood-meters/catalog.json', lambda route: route.fulfill(json={'remote': True}))
     page = context.new_page()

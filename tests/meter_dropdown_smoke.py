@@ -1,4 +1,4 @@
-"""Dropdown changes persisted through mocked daily API; no live database writes."""
+"""Legacy remote slides and automatic original mood; all APIs mocked."""
 import os
 import tempfile
 from pathlib import Path
@@ -95,8 +95,8 @@ with sync_playwright() as p:
     for width, height, motion, pages in [(320, 568, 'reduce', 2), (390, 844, 'reduce', 2), (768, 1024, 'reduce', 2), (820, 568, 'reduce', 2), (1024, 576, 'reduce', 2), (1366, 768, 'reduce', 2), (1366, 768, 'no-preference', 2), (320, 568, 'reduce', 1), (1366, 768, 'no-preference', 1)]:
         context = browser.new_context(viewport={'width': width, 'height': height}, reduced_motion=motion, service_workers='block')
         bootstrap = install_browser_bootstrap(context)
-        team = {'roster': [{'id': 'alice', 'name': 'Alice', 'present': True, 'mood': None, 'moodUpdatedAt': None}], 'session': [], 'duration': 120, 'warning': 30, 'sound': False, 'usedMoodMeters': [], 'currentMoodSlide': None}
-        db = {'revision': 1, 'meter': {'meterId': 'original', 'title': 'Baromètre original'}, 'patches': 0}
+        team = {'roster': [{'id': 'alice', 'name': 'Alice', 'present': True, 'mood': 2, 'moodUpdatedAt': None}], 'session': [], 'duration': 120, 'warning': 30, 'sound': False, 'usedMoodMeters': [], 'currentMoodSlide': None}
+        db = {'revision': 1, 'meter': {'meterId': 'deck-1234567890abcdef1234', 'title': 'Test meter'}, 'patches': 0}
         day = (datetime.now(timezone.utc) + timedelta(hours=4)).date().isoformat()
         def api(route):
             req = route.request
@@ -146,26 +146,27 @@ with sync_playwright() as p:
         share_dialog.get_by_role('button', name='Fermer', exact=True).click()
         expect(share_dialog).not_to_be_visible()
         select = page.locator('#meter-catalogue-select')
-        expect(select).to_be_enabled()
+        expect(select).to_be_disabled()
         expect(page.get_by_role('button', name='Afficher le baromètre en plein écran', exact=True)).to_have_count(0)
-        random_box = page.locator('#random-meter-button').bounding_box()
-        assert random_box, 'random meter control remains available'
+        expect(page.locator('#random-meter-button')).to_be_disabled()
         expect(select.locator('optgroup')).to_have_attribute('label', 'Animaux et créatures (1)')
         expect(select).to_have_value('0')
-        assert db['patches'] == 1, 'load randomizes an unlocked original meter'
-        select.select_option('-2')
-        select.select_option('0')
-        expect(select).to_have_value('0')
-        assert db['patches'] == 3
+        assert db['patches'] == 0
         assert db['meter']['meterId'] == 'deck-1234567890abcdef1234'
         remote_geometry(page, width, height, pages)
         remote_geometry(page, width, height, pages)
         page.reload()
         expect(select).to_have_value('0')
-        expect(select).to_be_enabled()
+        expect(select).to_be_disabled()
         expect(select.locator('optgroup')).to_have_attribute('label', 'Animaux et créatures (1)')
-        select.select_option('-2')
+        team['roster'][0]['mood'] = None
+        db['meter'] = {'meterId': 'original', 'title': 'Baromètre original'}
+        page.evaluate("""({id, day}) => localStorage.setItem('standup.local-meter.v1.' + id,
+            JSON.stringify({preference: 'original', day, meter: null, answers: {}, automatic: true}))""",
+            {'id': ID, 'day': day})
+        page.reload()
         expect(select).to_have_value('-2')
+        expect(select).to_be_disabled()
         expect(page.locator('#default-mood-meter')).to_be_visible()
         assert page.locator('#default-mood-meter article').evaluate_all("nodes => nodes.map(e => e.querySelector('span').textContent)") == ['1', '4', '2', '3']
         for article in page.locator('#default-mood-meter article').all():
@@ -195,6 +196,9 @@ with sync_playwright() as p:
             const list = name.closest('ul').getBoundingClientRect();
             return n.top >= list.top - 1 && n.bottom <= list.bottom + 1;
         }'''), (width, 'Member name clipped by paginated list')
+        page.wait_for_function('''() => !document.getAnimations().some(animation =>
+            animation.playState === 'running' &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime))''')
         for button in page.get_by_role('group', name='Humeur de Alice : choisissez de 1 à 4').get_by_role('button').all():
             box = button.bounding_box()
             assert box['width'] >= 44 and box['height'] >= 44
@@ -231,13 +235,13 @@ with sync_playwright() as p:
             page.screenshot(path=str(Path(tempfile.gettempdir()) / f'scrum-mood-design-vote-{width}.png'))
         page.reload()
         expect(select).to_be_disabled()
-        expect(page.locator('#daily-meter-note')).to_contain_text('Verrouillé après le premier vote')
+        expect(page.locator('#daily-meter-note')).to_contain_text('Baromètre original sélectionné')
         if width <= 800:
             page.get_by_role('button', name='Humeurs de l’équipe', exact=True).click()
         expect(page.get_by_role('group', name='Humeur de Alice : choisissez de 1 à 4').get_by_role('button')).to_have_text(['1', '2', '3', '4'])
-        assert db['patches'] == 4
+        assert db['patches'] == 0
         assert not errors, errors
         bootstrap.assert_no_unexpected_api()
         context.close()
-        print(f'PASS dropdown change/reload/vote-lock {width}x{height} {motion}')
+        print(f'PASS legacy slides and automatic original/reload/vote-lock {width}x{height} {motion}')
     browser.close()

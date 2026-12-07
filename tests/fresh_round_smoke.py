@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from browser_bootstrap import install_browser_bootstrap
 from contrast_helpers import assert_contrast
-from postponement_smoke import WorkspaceMock, saved
+from postponement_smoke import TEAM_ID, WorkspaceMock, saved
 
 
 def assert_toast_well_placed(page, width, height):
@@ -118,6 +118,18 @@ def show_votes(page, width):
 
 
 def show_bob(page):
+    expect(page.locator('#mood-team-title')).to_be_visible()
+    page.wait_for_function("""() => new Promise(resolve => {
+        let last = '', stable = 0;
+        const check = () => {
+            const list = document.querySelector('.checkin-list');
+            const value = list && `${list.clientHeight}:${list.children.length}:${list.firstElementChild?.getBoundingClientRect().height}`;
+            stable = value && value === last ? stable + 1 : 0;
+            last = value;
+            if (stable >= 4) resolve(true); else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+    })""")
     if page.locator('.checkin-person').filter(has_text='Bob').count() == 0:
         page.get_by_role('button', name='Page suivante', exact=True).click()
 
@@ -472,6 +484,12 @@ def run_case(browser, width, height, case):
                                   reduced_motion='reduce', service_workers='block')
     bootstrap = install_browser_bootstrap(context)
     db = WorkspaceMock()
+    context.add_init_script(f"""(() => {{
+        const key = 'standup.local-meter.v1.{TEAM_ID}';
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({{
+            preference: 'original', day: '{db.day}', meter: null, answers: {{}}, automatic: true
+        }}));
+    }})()""")
     context.route('**/api/**', db.api)
     context.route('**/mood-meters/catalog.json', lambda r: r.fulfill(json={'remote': True}))
     page = context.new_page()
@@ -483,7 +501,8 @@ def run_case(browser, width, height, case):
         show_votes(page, width)
         page.get_by_role('button', name='Humeur 2 pour Alice', exact=True).click()
         show_bob(page)
-        page.get_by_role('button', name='Reporter l’humeur et le passage de Bob', exact=True).click()
+        page.get_by_role('button', name='Humeur 4 pour Bob', exact=True).click()
+        page.get_by_role('button', name='Reporter le passage de Bob', exact=True).click()
         saved(page)
         page.get_by_role('button', name='Continuer vers le minuteur', exact=False).click()
         page.locator('#start-button').click()
@@ -526,7 +545,9 @@ def run_case(browser, width, height, case):
             page.get_by_role('button', name='Humeur 2 pour Alice', exact=True).click()
         show_bob(page)
         bob = page.locator('.checkin-person').filter(has_text='Bob')
-        expect(bob.get_by_role('button', name='Reporter l’humeur et le passage de Bob', exact=True)).to_have_attribute('aria-pressed', 'false')
+        expect(bob.get_by_role('button', name='Reporter le passage de Bob', exact=True)).to_have_attribute('aria-pressed', 'false')
+        if case != 'reset':
+            bob.get_by_role('button', name='Humeur 4 pour Bob', exact=True).click()
         expect(page.get_by_role('button', name='Continuer vers le minuteur', exact=False)).to_be_disabled()
         bootstrap.assert_no_unexpected_api()
         assert not db.unexpected and not errors, (db.unexpected, errors)

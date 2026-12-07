@@ -16,6 +16,7 @@ import { primaryButton, secondaryButton } from '@/components/ui/styles';
 import type { JiraSprintSelection } from '@/lib/jira/jira';
 import { jiraResourceCache } from '@/lib/jira/jira-resource-cache';
 import { cloudFetch } from '@/lib/persistence/cloud-retry';
+import { useNotify } from '@/providers/notification-provider';
 
 type Sprint = JiraSprintSelection & { name: string };
 export function SprintManagement() {
@@ -31,6 +32,7 @@ export function SprintManagement() {
 }
 function SprintForm({ sprint, onSaved }: { sprint: Sprint; onSaved: () => void }) {
   const { activeTeamId, state, ready, teamBusy, cloudStatus, syncSprint, getTimerCheckpoint } = useTeam();
+  const notify = useNotify();
   const [selection, setSelection] = useState<JiraSprintSelection>({ cloudId: sprint.cloudId, boardId: sprint.boardId, sprintId: sprint.sprintId });
   const [display, setDisplay] = useState(sprint.display ?? { boardId: sprint.boardId, scope: 'board' as const });
   const [savedDisplay, setSavedDisplay] = useState(display);
@@ -51,7 +53,7 @@ function SprintForm({ sprint, onSaved }: { sprint: Sprint; onSaved: () => void }
   async function sync() {
     setPending(true); setNotice('');
     const success = await syncSprint(selection);
-    if (success) { jiraResourceCache.clear(); onSaved(); }
+    if (success) { jiraResourceCache.clear(); notify('Participants du sprint synchronisés.'); onSaved(); }
     else setNotice('Synchronisation non confirmée. Vérifiez la connexion Jira et les sauvegardes.');
     setPending(false);
   }

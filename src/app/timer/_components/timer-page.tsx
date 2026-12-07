@@ -62,7 +62,7 @@ function ActiveTimerPage() {
   const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(() => { setNavbarActions(document.getElementById('timer-navbar-actions')); }, []);
   const panels = useViewMotion(`${view}-${timer.focusMode}`);
-  const { activeTeamId, activeTeamName, teams } = useTeam();
+  const { activeTeamId, activeTeamName, teams, state } = useTeam();
   const isSprint = teams.find(team => team.id === activeTeamId)?.kind === 'sprint';
   const notes = useDailyHints(activeTeamId);
   const refreshNotes = notes.retry;
@@ -121,6 +121,7 @@ function ActiveTimerPage() {
         {navbarActions && createPortal(<TeamNavbarActions onOpenChange={setToolsOpen} timerTools={[
           <DropdownMenuItem key="screensaver" onSelect={() => { if (timer.running) timer.toggle(); setBlackScreen(true); }}><WallpaperRounded />Économiseur d’écran</DropdownMenuItem>,
           <DropdownMenuItem key="lineup" onSelect={() => { if (timer.running) timer.toggle(); setLineupOpen(true); }}><GroupsRounded />Voir le tour de parole</DropdownMenuItem>,
+          ...(state.roster.some(person => !person.present) ? [<DropdownMenuItem key="late-arrival" onSelect={timer.openLateCheckin}><GroupsRounded />Ajouter une personne absente</DropdownMenuItem>] : []),
           <DropdownMenuItem key="broadcast" onSelect={() => { if (presentation.presenting) { setPresentationView('timer'); void presentation.toggle(); } else setSharing(true); }}><ScreenShareRounded />{presentation.presenting ? 'Quitter la présentation' : 'Diffusion'}</DropdownMenuItem>,
         ]} />, navbarActions)}
       <TimerScreensaver open={blackScreen} onClose={() => setBlackScreen(false)} onResume={() => { setBlackScreen(false); if (!timer.running) timer.toggle(); }} teamName={activeTeamName} speaker={timer.person?.name ?? ''} />

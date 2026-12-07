@@ -9,8 +9,9 @@ import { useNotify } from '@/providers/notification-provider';
 import { usePathname } from 'next/navigation';
 import { resolveTeamContext, teamContextUrl } from '@/lib/team/team-context';
 import { clearCheckpoint, readCheckpoint, parseCheckpoint, writeCheckpoint, checkpointContext, checkpointDay, invalidatesCheckpoint, activityContext, type TimerCheckpoint, type TimerState } from '@/lib/timer/timer-checkpoint';
-import { localMeterChanged, readLocalMeter } from '@/hooks/meeting/use-local-meter';
-import { rejoinCheckpoint } from '@/lib/timer/timer-completion';
+import { localMeterChanged, lockLocalMeterDay, readLocalMeter, writeLocalMeter } from '@/hooks/meeting/use-local-meter';
+import { addLateArrival, rejoinCheckpoint, type LateAnswer } from '@/lib/timer/timer-completion';
+import { readPendingPostponements, writePendingPostponements } from '@/lib/team/pending-postponements';
 import type { Mood } from '@/types/team';
 import { CloudRequestError, cloudFetch, cloudRetryDelay, isTransientCloudError, sameCloudTeam } from '@/lib/persistence/cloud-retry';
 import { isTeamCategory, type TeamCategory, type TeamSummary, type TeamDirectoryUpdate } from '@/lib/team/team-directory';
@@ -54,6 +55,7 @@ interface TeamContextValue {
   getTimerCheckpoint: () => TimerCheckpoint | null;
   storeTimerCheckpoint: (timer: TimerState, roundId: string | null) => boolean;
   rejoinLateParticipant: (id: string, mood: Mood) => boolean;
+  addLateParticipant: (id: string, answer: LateAnswer) => TimerState | null;
   participantOrder: string[];
   setParticipantOrder: (order: string[]) => void;
   teams: TeamSummary[];
@@ -129,7 +131,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     if (!id) return null;
     const memory = timerMemory.current;
     const activity = readLocalMeter(id).data;
-    return (memory?.teamId === id ? parseCheckpoint(JSON.stringify(memory.checkpoint), latest.current, new Date(), activity) : null) ?? readCheckpoint(id, latest.current, activity);
+    const raw = memory?.teamId === id ? JSON.stringify(memory.checkpoint) : null;
+    return (raw ? parseCheckpoint(raw, latest.current, new Date(), activity)
+      ?? parseCheckpoint(raw, latest.current, new Date(`${activity.day}T12:00:00+04:00`), activity) : null)
+      ?? readCheckpoint(id, latest.current, activity);
   }, []);
   const storeTimerCheckpoint = useCallback((timer: TimerState, roundId: string | null) => {
     const id = selectedId.current;
@@ -138,8 +143,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const activity = readLocalMeter(id).data;
     const legacy = legacySessionRef.current;
     timerMemory.current = { teamId: id, checkpoint: { version: 1, day: checkpointDay(), context: checkpointContext(team), ...(legacy ? {} : { activity: activityContext(activity) }), session: team.session, postponed: team.postponed ?? [], timer, roundId } };
-    return writeCheckpoint(id, team, timer, roundId, activity, legacy);
-  }, []);
+    const saved = writeCheckpoint(id, team, timer, roundId, activity, legacy);
+    if (saved && !writePendingPostponements(id, { ...team, postponed: [] })) {
+      notify('Les anciens reports locaux n’ont pas pu être effacés.', 'warning');
+    }
+    return saved;
+  }, [notify]);
 
   const clearRetry = useCallback(() => {
     if (retryTimer.current !== null) clearTimeout(retryTimer.current);
@@ -266,6 +275,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     if (!historyResponse.ok) throw new Error('Chargement du bilan du jour impossible.');
     const [saved, history] = await Promise.all([response.json(), historyResponse.json()]);
     if (generation.current !== token || controller.signal.aborted) return false;
+    lockLocalMeterDay(teamId, null);
     const day = history.day ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Indian/Mauritius' }).format(new Date());
     const today = normalizeHistory(history.rounds).find(round => new Intl.DateTimeFormat('en-CA', { timeZone: 'Indian/Mauritius' }).format(new Date(round.completedAt)) === day) ?? null;
     setTodayRound(today);
@@ -273,12 +283,21 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     revision.current = saved.revision;
     latest.current = normalizeTeam(saved.team);
     setLegacy(false);
-    if (today) clearCheckpoint(teamId);
+    if (today) {
+      clearCheckpoint(teamId);
+      if (!writePendingPostponements(teamId, { ...latest.current, postponed: [] })) notify('Les reports locaux n’ont pas pu être effacés : le stockage de session est indisponible.', 'warning');
+    }
     else {
       const checkpoint = readCheckpoint(teamId, latest.current, readLocalMeter(teamId).data);
       if (checkpoint) {
         setLegacy(checkpoint.activity === undefined);
         latest.current = { ...latest.current, session: checkpoint.session, postponed: checkpoint.postponed };
+        lockLocalMeterDay(teamId, readLocalMeter(teamId).data.day);
+      } else if (!latest.current.session.length) {
+        const pending = readPendingPostponements(teamId, latest.current);
+        latest.current = { ...latest.current, postponed: pending.postponed };
+        if (pending.unavailable) notify('Les reports restent en mémoire seulement : le stockage de session est indisponible.', 'warning');
+        else if (pending.invalid) notify('Les reports enregistrés sont invalides. Vérifiez les passages à reporter.', 'warning');
       }
     }
     sessionActivity.current = activityContext(readLocalMeter(teamId).data);
@@ -292,7 +311,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setReady(true);
     setCloudStatus(dirty.current ? 'saving' : 'saved');
     return true;
-  }, [setLegacy]);
+  }, [setLegacy, notify]);
 
   const clearSelection = useCallback(() => {
     selectedId.current = null;
@@ -566,16 +585,30 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     catch (error) { notify(error instanceof Error ? error.message : 'Action invalide.', 'error'); return false; }
     if (next === latest.current) return true;
     if (!latest.current.session.length && next.session.length) setLegacy(false);
-    if (next.session.length && selectedId.current && (!latest.current.session.length || !sessionMatchesActivity())) sessionActivity.current = activityContext(readLocalMeter(selectedId.current).data);
+    if (next.session.length && selectedId.current && (!latest.current.session.length || !sessionMatchesActivity())) {
+      const activity = readLocalMeter(selectedId.current).data;
+      lockLocalMeterDay(selectedId.current, activity.day);
+      sessionActivity.current = activityContext(activity);
+    }
+    const unlockActivity = Boolean(latest.current.session.length && !next.session.length && selectedId.current);
     if (invalidatesCheckpoint(latest.current, next)) {
       if (!next.session.length) setLegacy(false);
       timerMemory.current = null;
       if (selectedId.current) clearCheckpoint(selectedId.current);
     }
+    if (selectedId.current && !next.session.length
+      && (latest.current.session.length || latest.current.postponed?.length || next.postponed?.length)
+      && !writePendingPostponements(selectedId.current, next)) {
+      notify('Les reports restent en mémoire seulement : le stockage de session est indisponible.', 'warning');
+    }
     latest.current = next;
     dirty.current = true;
     setState(latest.current);
     const teamId = selectedId.current;
+    if (unlockActivity && teamId) {
+      lockLocalMeterDay(teamId, null);
+      window.dispatchEvent(new Event(localMeterChanged));
+    }
     setTeams(current => current.map(team => team.id === teamId ? { ...team, memberCount: next.roster.length } : team));
     void flush();
     return true;
@@ -606,6 +639,21 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     storeTimerCheckpoint(resumed.timer, checkpoint.roundId);
     return true;
   }, [getTimerCheckpoint, updateTeam, storeTimerCheckpoint, setLegacy]);
+  const addLateParticipant = useCallback((id: string, answer: LateAnswer) => {
+    const teamId = selectedId.current;
+    const checkpoint = getTimerCheckpoint();
+    if (!teamId || !checkpoint) { notify('Le tour en cours est indisponible. Réessayez.', 'error'); return null; }
+    const activity = readLocalMeter(teamId).data;
+    const joined = addLateArrival(checkpoint, latest.current, activity, id, answer);
+    if (!joined) { notify('Cette personne ne peut pas rejoindre le tour. Vérifiez sa réponse et réessayez.', 'error'); return null; }
+    if (!updateTeam(() => joined.team)) return null;
+    if (joined.activity !== activity) {
+      sessionActivity.current = activityContext(joined.activity);
+      if (!writeLocalMeter(teamId, joined.activity)) notify('Réponse en mémoire seulement : le stockage du navigateur est indisponible.', 'warning');
+    }
+    if (!storeTimerCheckpoint(joined.timer, checkpoint.roundId)) notify('La reprise après actualisation est indisponible : le stockage de session est bloqué.', 'warning');
+    return joined.timer;
+  }, [getTimerCheckpoint, notify, storeTimerCheckpoint, updateTeam]);
   const retryCloud = useCallback(() => {
     if (busy.current || uploading.current) return;
     if (conflict.current) {
@@ -643,7 +691,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     } finally { busy.current = false; setTeamBusy(false); }
   }, [todayRound, hydrateTeam, notify, scheduleRetry]);
   const activeTeamName = teams.find(team => team.id === activeTeamId)?.name ?? '';
-  return <TeamContext.Provider value={{ legacySession, sessionMatchesActivity, getTimerCheckpoint, storeTimerCheckpoint, rejoinLateParticipant, participantOrder, setParticipantOrder, teams, activeTeamId, activeTeamName, teamBusy, dailyReady, todayRound, resetToday, setDailyReady, switchTeam, createTeam, syncSprint, updateTeamDirectory, setTeamFavorite, deleteTeam, state, ready, cloudStatus, retryCloud, saveRound, updateTeam }}>{children}</TeamContext.Provider>;
+  return <TeamContext.Provider value={{ legacySession, sessionMatchesActivity, getTimerCheckpoint, storeTimerCheckpoint, rejoinLateParticipant, addLateParticipant, participantOrder, setParticipantOrder, teams, activeTeamId, activeTeamName, teamBusy, dailyReady, todayRound, resetToday, setDailyReady, switchTeam, createTeam, syncSprint, updateTeamDirectory, setTeamFavorite, deleteTeam, state, ready, cloudStatus, retryCloud, saveRound, updateTeam }}>{children}</TeamContext.Provider>;
 }
 
 export function useTeam() {
