@@ -1,5 +1,4 @@
 'use client';
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 
@@ -38,7 +37,7 @@ export function ActiveSpeaker({ timer }: { timer: StandupTimer }) {
       <p className="flex items-center justify-center gap-2 text-[10px] font-semibold text-muted"><span aria-hidden="true" className={`size-1.5 rounded-full ${timer.running ? 'bg-success motion-safe:animate-pulse' : 'bg-accent'}`} /><span>{timer.running ? 'À la parole' : timer.turnStarted ? 'Passage en pause' : 'À vous de jouer'}</span><span aria-hidden="true" className="h-3 w-px bg-line" /><span className="tabular-nums">{position > 0 ? `${position} / ${timer.people.length}` : 'En attente'}</span></p>
       <h2 id="speaker-name" title={person?.name} className="mx-auto mt-1.5 max-w-full line-clamp-2 text-4xl font-extrabold leading-tight text-[#173c51] [overflow-wrap:anywhere] max-[650px]:text-[28px] [@media(max-height:650px)]:mt-0 [@media(max-height:650px)]:text-2xl">{person?.name ?? 'Personnes reportées'}</h2>
     </div>
-    {person && <TooltipProvider><Tooltip disableHoverableContent><TooltipTrigger asChild><IconButton type="button" aria-label={`Reporter le passage de ${person.name}`} onClick={() => timer.postpone(person.id)} className="absolute! top-1! right-0! size-11! text-brand! hover:bg-blue-50!" variant="ghost" size="icon"><TimerIcon name="later" className="size-5" /><span className="sr-only">Reporter ce passage</span></IconButton></TooltipTrigger><TooltipContent>{"Reporter ce passage"}</TooltipContent></Tooltip></TooltipProvider>}
+    {person && <Button type="button" data-postpone-current aria-label={`Reporter le passage de ${person.name}`} title="Passer son tour et revenir plus tard" onClick={() => timer.postpone(person.id)} className="mt-2 h-9! min-h-9! gap-1.5! rounded-full! border! border-amber-300! bg-amber-50! px-3! text-xs! font-semibold! normal-case! text-[#8f4309]! hover:bg-amber-100! [@media(max-height:650px)]:mt-1" variant="ghost"><TimerIcon name="later" className="size-4 shrink-0" />Mettre en attente</Button>}
   </header>;
 }
 
@@ -130,8 +129,8 @@ export function TimerPanel({ timer, notes, className = '' }: { timer: StandupTim
         </div>
       </div>
       <div role="group" aria-label="Gestion de la file d’attente" data-queue-actions className="col-span-full flex min-h-11 min-w-0 items-center justify-between gap-2 border-t border-line px-1">
-        {waiting > 0 ? <Button aria-label="En attente" title={`${waiting} personne${waiting > 1 ? 's' : ''} en attente`} onClick={timer.openLateCheckin} className="h-11! min-w-0! shrink-0! gap-1! px-1! text-[11px]! font-bold! normal-case! text-brand!" variant="ghost"><PersonAddAltRounded size={20} />En attente<span className="grid min-w-5 place-items-center rounded bg-white px-1 text-[11px] tabular-nums">{waiting}</span></Button> : <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-muted"><PersonAddAltRounded size={20} />File d’attente</span>}
-        {next && <Button data-postpone-next aria-label={`Reporter le prochain passage de ${next.name}`} title={`Reporter le prochain passage de ${next.name}`} onClick={() => timer.postpone(next.id)} className="h-11! min-w-0! flex-1! justify-end! gap-1! px-1! text-left! normal-case! text-[#8f4309]!" variant="ghost"><TimerIcon name="later" className="size-4 shrink-0" /><span className="grid min-w-0"><span className="text-[9px] font-medium text-muted">Prochain passage</span><span className="truncate text-[11px] font-bold">Reporter {next.name}</span></span></Button>}
+        {waiting > 0 ? <Button aria-label="En attente" title="Faire rejoindre les personnes en attente" onClick={timer.openLateCheckin} className="h-11! min-w-0! shrink-0! gap-1! px-1! text-[11px]! font-bold! normal-case! text-brand!" variant="ghost"><PersonAddAltRounded size={20} />En attente<span className="grid min-w-5 place-items-center rounded bg-white px-1 text-[11px] tabular-nums">{waiting}</span></Button> : <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-muted"><PersonAddAltRounded size={20} />Personne en attente</span>}
+        {next && <Button data-postpone-next aria-label={`Reporter le prochain passage de ${next.name}`} title={`${next.name} passera plus tard`} onClick={() => timer.postpone(next.id)} className="h-11! min-w-0! flex-1! justify-end! gap-1! px-1! text-left! normal-case! text-[#8f4309]!" variant="ghost"><TimerIcon name="later" className="size-4 shrink-0" /><span className="grid min-w-0"><span className="text-[9px] font-medium text-muted">Prochain : {next.name}</span><span className="truncate text-[11px] font-bold">Mettre en attente</span></span></Button>}
       </div>
       <div id="timer-feedback" className={`sr-only ${feedbackColor}`}>
         {ended && <span id="time-up-alert" role="alert">{person?.name}, Temps utilisé. Merci de passer la parole.</span>}

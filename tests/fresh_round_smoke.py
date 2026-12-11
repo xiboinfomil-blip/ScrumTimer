@@ -367,7 +367,7 @@ def run_speaker_navigation(browser, width, height, motion='reduce'):
         page.locator('#previous-button').click()
         header = page.locator('[data-active-speaker]')
         report = header.get_by_role('button', name='Reporter le passage de Alice', exact=True)
-        expect(report).to_contain_text('Reporter ce passage')
+        expect(report).to_contain_text('Mettre en attente')
         navigation = page.locator('[data-speaker-navigation]').bounding_box()
         current = page.locator('#speaker-name').bounding_box()
         panel = page.locator('.timer-panel').bounding_box()

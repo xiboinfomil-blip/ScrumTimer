@@ -35,9 +35,10 @@ export function normalizeTeam(value: unknown): TeamState {
 
 export function canStartSession(state: TeamState, activity?: LocalMeterData | null): boolean {
   const present = state.roster.filter(person => person.present);
-  if (activity) return present.some(person => !state.postponed?.includes(person.id))
-    && present.every(person => activity.meter ? Boolean(activity.answers[person.id]) : person.mood !== null);
-  return present.some(person => person.mood !== null && !state.postponed?.includes(person.id)) && present.every(person => person.mood !== null || state.postponed?.includes(person.id));
+  const postponed = (id: string) => Boolean(state.postponed?.includes(id));
+  const answered = (person: TeamState['roster'][number]) => activity?.meter ? Boolean(activity.answers[person.id]) : person.mood !== null;
+  // Postponed people answer later, from the timer's waiting list.
+  return present.some(person => answered(person) && !postponed(person.id)) && present.every(person => answered(person) || postponed(person.id));
 }
 
 export function hasValidSession(state: TeamState, activity?: LocalMeterData | null): boolean {

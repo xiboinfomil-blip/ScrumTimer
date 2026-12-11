@@ -48,7 +48,7 @@ export function TeamLineup({ timer, className = '', idPrefix = '', pagination }:
                     <span className={`text-[9px] leading-snug ${active && timer.ended ? 'text-danger' : person.done ? 'text-success' : active ? 'text-brand' : 'text-muted'}`}>{active ? timer.ended ? 'Temps écoulé · conclure' : timer.running ? 'Parle maintenant' : 'Prêt à parler' : person.done ? <><CheckIcon className="inline-block size-3" size={16} aria-hidden="true" /> Passage terminé</> : 'À venir'}{person.mood !== null && ` · Humeur ${person.mood}`}</span>
                   </span>
                 </Button>
-                {!person.done && !timer.focusMode && <IconButton type="button" className={cn("w-[44px] h-[44px]", "grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-amber-50 hover:text-amber-800")} aria-label={`Reporter le passage de ${person.name}`} onClick={() => timer.postpone(person.id)} variant="ghost" size="icon"><TimerIcon name="later" /></IconButton>}
+                {!person.done && !timer.focusMode && <IconButton type="button" className={cn("w-[44px] h-[44px]", "grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-amber-50 hover:text-amber-800")} aria-label={`Reporter le passage de ${person.name}`} title="Mettre en attente" onClick={() => timer.postpone(person.id)} variant="ghost" size="icon"><TimerIcon name="later" /></IconButton>}
               </li>
             );
           }}

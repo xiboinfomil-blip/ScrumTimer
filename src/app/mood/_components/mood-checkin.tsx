@@ -158,7 +158,7 @@ export function MoodCheckin({ className = '' }: { className?: string }) {
       )} />
       </div>
       <div className="shrink-0 border-t border-line bg-slate-50/50 p-3">
-        <p className={`mb-2 text-xs leading-snug ${canStart && ready ? 'text-success' : 'text-muted'}`} role="status">{!ready ? 'Le baromètre du jour doit être disponible avant de continuer.' : canStart ? <><MoodIcon name="check" className="inline-block size-3.5" /> Le tour peut commencer.</> : checked < present.length ? 'Chaque personne présente doit répondre. Si une personne est absente, marquez-la absente.' : 'Au moins une personne doit avoir un passage non reporté.'}</p>
+        <p className={`mb-2 text-xs leading-snug ${canStart && ready ? 'text-success' : 'text-muted'}`} role="status">{!ready ? 'Le baromètre du jour doit être disponible avant de continuer.' : canStart ? <><MoodIcon name="check" className="inline-block size-3.5" /> Le tour peut commencer.</> : checked < present.length ? 'Chaque personne présente doit répondre ou être reportée. Si une personne est absente, marquez-la absente.' : 'Au moins une personne doit avoir un passage non reporté.'}</p>
         <Button type="button" className="group inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-muted" disabled={!ready || !(resuming || state.session.length || canStart)} onClick={start} variant="ghost">{resuming || state.session.length ? 'Reprendre le tour en cours' : 'Continuer vers le minuteur'} <MoodIcon name="arrow" className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" /></Button>
       </div>
     </section>

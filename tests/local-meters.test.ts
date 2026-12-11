@@ -87,7 +87,8 @@ test('activity answers gate the complete present lineup without changing stored 
   } };
   const incomplete = normalizeLocalMeters(saved, 'team', saved.day);
   assert.equal(canStartSession(team, incomplete), false);
-  assert.equal(canStartSession({ ...team, postponed: ['b'] }, incomplete), false);
+  assert.equal(canStartSession({ ...team, postponed: ['b'] }, incomplete), true);
+  assert.equal(canStartSession({ ...team, postponed: ['a'] }, incomplete), false);
   const activity = normalizeLocalMeters({ ...saved, answers: { ...saved.answers, b: { choice: 0, text: '' } } }, 'team', saved.day);
   assert.equal(canStartSession(team, activity), true);
   assert.equal(canStartSession({ ...team, postponed: ['a', 'b'] }, activity), false);
@@ -108,10 +109,11 @@ test('activity answers gate the complete present lineup without changing stored 
   assert.deepEqual(round.people.map(person => person.meterTitle), [null, null]);
 });
 
-test('a new original-meter session requires every present answer, including postponed people', () => {
+test('a new original-meter session lets postponed people answer later', () => {
   const activity = normalizeLocalMeters({ preference: 'original' }, 'team', '2026-12-03');
   const team = normalizeTeam({ roster: [{ id: 'a', name: 'Alice', mood: 2 }, { id: 'b', name: 'Bob' }], postponed: ['b'] });
-  assert.equal(canStartSession(team, activity), false);
+  assert.equal(canStartSession(team, activity), true);
+  assert.equal(canStartSession({ ...team, postponed: [] }, activity), false);
   assert.equal(canStartSession(team, null), true);
   const answered = { ...team, roster: team.roster.map(person => person.id === 'b' ? { ...person, mood: 3 as const } : person) };
   assert.equal(canStartSession(answered, activity), true);
